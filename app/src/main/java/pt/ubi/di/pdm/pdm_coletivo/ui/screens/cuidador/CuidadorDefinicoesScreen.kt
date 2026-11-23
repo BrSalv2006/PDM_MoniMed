@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,9 +41,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import pt.ubi.di.pdm.pdm_coletivo.ui.components.CuidadorBottomNavigationBar
+import pt.ubi.di.pdm.pdm_coletivo.ui.components.CuidadorTab
 import pt.ubi.di.pdm.pdm_coletivo.ui.components.ScreenHeader
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.DefinicoesUtenteUi
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.MockData
@@ -233,15 +237,20 @@ fun CuidadorDefinicoesScreen(
     }
 }
 
-@Preview(showBackground = true)
+@Preview(name = "Cuidador - Definições", showSystemUi = true, device = Devices.PIXEL_7)
 @Composable
 private fun CuidadorDefinicoesScreenPreview() {
     MoniMedTheme {
-        CuidadorDefinicoesScreen(
-            definicoes = MockData.definicoesIniciais,
-            onCopiarCodigo = {},
-            onGuardarAlteracoes = { _, _, _ -> },
-            onTerminarSessao = {}
-        )
+        Scaffold(
+            bottomBar = { CuidadorBottomNavigationBar(CuidadorTab.DEFINICOES, {}) }
+        ) { innerPadding ->
+            CuidadorDefinicoesScreen(
+                definicoes = MockData.definicoesIniciais,
+                onCopiarCodigo = {},
+                onGuardarAlteracoes = { _, _, _ -> },
+                onTerminarSessao = {},
+                modifier = Modifier.padding(innerPadding)
+            )
+        }
     }
 }

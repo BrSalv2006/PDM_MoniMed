@@ -1,11 +1,18 @@
 package pt.ubi.di.pdm.pdm_coletivo.ui.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Medication
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -14,14 +21,23 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import pt.ubi.di.pdm.pdm_coletivo.ui.theme.MoniMedTheme
 
-enum class CuidadorTab(val label: String, val icon: ImageVector) {
-    RESUMO("Resumo", Icons.Default.Dashboard),
-    MEDICACAO("Medicação", Icons.Default.Medication),
-    CONSULTAS("Consultas", Icons.Default.CalendarMonth),
-    TENSAO("Tensão", Icons.Default.Favorite),
-    DEFINICOES("Definições", Icons.Default.Settings)
+enum class CuidadorTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    RESUMO("Resumo", Icons.Filled.Home, Icons.Outlined.Home),
+    MEDICACAO("Medicação", Icons.Filled.Medication, Icons.Outlined.Medication),
+    CONSULTAS("Consultas", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
+    TENSAO("Tensão", Icons.Filled.Favorite, Icons.Outlined.FavoriteBorder),
+    DEFINICOES("Definições", Icons.Filled.Settings, Icons.Outlined.Settings)
 }
 
 @Composable
@@ -29,36 +45,58 @@ fun CuidadorBottomNavigationBar(
     currentTab: CuidadorTab,
     onTabSelected: (CuidadorTab) -> Unit
 ) {
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.primary
-    ) {
-        CuidadorTab.entries.forEach { tab ->
-            val isSelected = currentTab == tab
-            NavigationBarItem(
-                selected = isSelected,
-                onClick = { onTabSelected(tab) },
-                icon = {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label
+    Column {
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+        )
+        NavigationBar(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.primary,
+            tonalElevation = 0.dp
+        ) {
+            CuidadorTab.entries.forEach { tab ->
+                val isSelected = currentTab == tab
+                NavigationBarItem(
+                    selected = isSelected,
+                    onClick = { onTabSelected(tab) },
+                    alwaysShowLabel = true,
+                    icon = {
+                        Icon(
+                            imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = tab.label
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = tab.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                },
-                label = {
-                    Text(
-                        text = tab.label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            )
+            }
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun CuidadorBottomNavigationBarPreview() {
+    MoniMedTheme {
+        CuidadorBottomNavigationBar(
+            currentTab = CuidadorTab.RESUMO,
+            onTabSelected = {}
+        )
     }
 }

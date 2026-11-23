@@ -133,9 +133,11 @@ fun CuidadorMainScaffold(
                     codigoUtenteFormatado = definicoes.codigoFormatado,
                     tomasConcluidasHoje = medicamentos.count { it.tomadoHoje },
                     totalTomasHoje = medicamentos.size,
+                    proximaToma = medicamentos.firstOrNull { !it.tomadoHoje },
                     medicamentosStockBaixo = medicamentos.count { it.isStockBaixo },
                     proximaConsulta = consultas.firstOrNull(),
                     ultimaTensao = registosTensao.firstOrNull(),
+                    ultimasTensoes = registosTensao.take(5),
                     alertas = alertas
                 )
                 CuidadorResumoScreen(

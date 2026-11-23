@@ -30,6 +30,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,9 +40,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import pt.ubi.di.pdm.pdm_coletivo.ui.components.CuidadorBottomNavigationBar
+import pt.ubi.di.pdm.pdm_coletivo.ui.components.CuidadorTab
 import pt.ubi.di.pdm.pdm_coletivo.ui.components.ScreenHeader
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.MedicamentoUi
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.MockData
@@ -265,16 +269,21 @@ private fun MedicamentoCuidadorCard(
     }
 }
 
-@Preview(showBackground = true)
+@Preview(name = "Cuidador - Medicação", showSystemUi = true, device = Devices.PIXEL_7)
 @Composable
 private fun CuidadorMedicamentosScreenPreview() {
     MoniMedTheme {
-        CuidadorMedicamentosScreen(
-            medicamentos = MockData.medicamentosIniciais,
-            onVerMedicamento = {},
-            onAdicionarMedicamento = {},
-            onEditarMedicamento = {},
-            onApagarMedicamento = {}
-        )
+        Scaffold(
+            bottomBar = { CuidadorBottomNavigationBar(CuidadorTab.MEDICACAO, {}) }
+        ) { innerPadding ->
+            CuidadorMedicamentosScreen(
+                medicamentos = MockData.medicamentosIniciais,
+                onVerMedicamento = {},
+                onAdicionarMedicamento = {},
+                onEditarMedicamento = {},
+                onApagarMedicamento = {},
+                modifier = Modifier.padding(innerPadding)
+            )
+        }
     }
 }
