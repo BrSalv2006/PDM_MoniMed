@@ -6,12 +6,12 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Medication
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,16 +28,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.MoniMedTheme
 
+/**
+ * 5 separadores do Modo Cuidador conforme Pontos 13 a 18 de wireframes.pdf:
+ * Home | Utentes | Medicação | Consultas | Tensão
+ * (Definições está no ícone de roda dentada no topo da Página Principal).
+ */
 enum class CuidadorTab(
     val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    RESUMO("Resumo", Icons.Filled.Home, Icons.Outlined.Home),
+    HOME("Home", Icons.Filled.Home, Icons.Outlined.Home),
+    UTENTES("Utentes", Icons.Filled.People, Icons.Outlined.PeopleOutline),
     MEDICACAO("Medicação", Icons.Filled.Medication, Icons.Outlined.Medication),
     CONSULTAS("Consultas", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
-    TENSAO("Tensão", Icons.Filled.Favorite, Icons.Outlined.FavoriteBorder),
-    DEFINICOES("Definições", Icons.Filled.Settings, Icons.Outlined.Settings)
+    TENSAO("Tensão", Icons.Filled.Favorite, Icons.Outlined.FavoriteBorder)
 }
 
 @Composable
@@ -95,7 +100,7 @@ fun CuidadorBottomNavigationBar(
 private fun CuidadorBottomNavigationBarPreview() {
     MoniMedTheme {
         CuidadorBottomNavigationBar(
-            currentTab = CuidadorTab.RESUMO,
+            currentTab = CuidadorTab.HOME,
             onTabSelected = {}
         )
     }

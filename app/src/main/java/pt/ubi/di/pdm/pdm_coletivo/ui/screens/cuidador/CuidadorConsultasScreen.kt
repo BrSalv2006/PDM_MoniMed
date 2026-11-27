@@ -24,13 +24,13 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,18 +50,29 @@ import androidx.compose.ui.unit.sp
 import pt.ubi.di.pdm.pdm_coletivo.ui.components.CuidadorBottomNavigationBar
 import pt.ubi.di.pdm.pdm_coletivo.ui.components.CuidadorTab
 import pt.ubi.di.pdm.pdm_coletivo.ui.components.ScreenHeader
+import pt.ubi.di.pdm.pdm_coletivo.ui.components.UtenteDropdownSelector
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.ConsultaUi
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.MockData
+import pt.ubi.di.pdm.pdm_coletivo.ui.model.UtenteUi
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.MoniMedTheme
 
+/**
+ * Ponto 17 de wireframes.pdf — Consultas Médicas no Modo Cuidador com seletor de utente,
+ * clique no cartão para editar, FAB "+" para nova consulta (ConsultaFormScreen) e
+ * confirmação ao apagar.
+ */
 @Composable
 fun CuidadorConsultasScreen(
+    utentes: List<UtenteUi>,
+    utenteSelecionado: UtenteUi?,
+    onUtenteSelecionado: (UtenteUi) -> Unit,
     consultas: List<ConsultaUi>,
-    onAdicionarConsulta: (especialidade: String, data: String, hora: String, local: String) -> Unit,
+    onAdicionarConsulta: () -> Unit,
+    onEditarConsulta: (ConsultaUi) -> Unit,
     onApagarConsulta: (ConsultaUi) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showNovaConsultaDialog by remember { mutableStateOf(false) }
+    var consultaParaApagar by remember { mutableStateOf<ConsultaUi?>(null) }
 
     Box(
         modifier = modifier
@@ -71,7 +82,14 @@ fun CuidadorConsultasScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             ScreenHeader(
                 title = "Consultas Médicas",
-                subtitle = "${consultas.size} consulta(s) agendada(s)"
+                subtitle = "${consultas.size} consulta(s) agendada(s)",
+                actions = {
+                    UtenteDropdownSelector(
+                        utentes = utentes,
+                        utenteSelecionado = utenteSelecionado,
+                        onUtenteSelecionado = onUtenteSelecionado
+                    )
+                }
             )
 
             if (consultas.isEmpty()) {
@@ -82,7 +100,7 @@ fun CuidadorConsultasScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Sem consultas agendadas.\nToque em + para marcar uma consulta.",
+                        text = "Sem consultas agendadas para este utente.\nToque em + para marcar uma consulta.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 14.sp
                     )
@@ -96,7 +114,8 @@ fun CuidadorConsultasScreen(
                     items(consultas, key = { it.id }) { consulta ->
                         ConsultaCard(
                             consulta = consulta,
-                            onApagar = { onApagarConsulta(consulta) }
+                            onClick = { onEditarConsulta(consulta) },
+                            onApagar = { consultaParaApagar = consulta }
                         )
                     }
                 }
@@ -104,7 +123,7 @@ fun CuidadorConsultasScreen(
         }
 
         FloatingActionButton(
-            onClick = { showNovaConsultaDialog = true },
+            onClick = onAdicionarConsulta,
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier
@@ -118,12 +137,29 @@ fun CuidadorConsultasScreen(
         }
     }
 
-    if (showNovaConsultaDialog) {
-        NovaConsultaDialog(
-            onDismiss = { showNovaConsultaDialog = false },
-            onGuardar = { especialidade, data, hora, local ->
-                onAdicionarConsulta(especialidade, data, hora, local)
-                showNovaConsultaDialog = false
+    if (consultaParaApagar != null) {
+        val alvo = consultaParaApagar!!
+        AlertDialog(
+            onDismissRequest = { consultaParaApagar = null },
+            title = { Text("Apagar consulta?") },
+            text = {
+                Text("Tem a certeza que pretende apagar a consulta de ${alvo.especialidade} (${alvo.data})?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onApagarConsulta(alvo)
+                        consultaParaApagar = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Apagar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { consultaParaApagar = null }) {
+                    Text("Cancelar")
+                }
             }
         )
     }
@@ -132,9 +168,11 @@ fun CuidadorConsultasScreen(
 @Composable
 private fun ConsultaCard(
     consulta: ConsultaUi,
+    onClick: () -> Unit,
     onApagar: () -> Unit
 ) {
     Card(
+        onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -254,112 +292,6 @@ private fun ConsultaCard(
     }
 }
 
-@Composable
-private fun NovaConsultaDialog(
-    onDismiss: () -> Unit,
-    onGuardar: (especialidade: String, data: String, hora: String, local: String) -> Unit
-) {
-    var especialidade by remember { mutableStateOf("") }
-    var data by remember { mutableStateOf("") }
-    var hora by remember { mutableStateOf("") }
-    var local by remember { mutableStateOf("") }
-    var erro by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "Nova Consulta",
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = especialidade,
-                    onValueChange = {
-                        especialidade = it
-                        erro = null
-                    },
-                    label = { Text("Especialidade") },
-                    placeholder = { Text("Ex.: Cardiologia") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-                OutlinedTextField(
-                    value = data,
-                    onValueChange = {
-                        data = it
-                        erro = null
-                    },
-                    label = { Text("Data") },
-                    placeholder = { Text("Ex.: 28/11/2026") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-                OutlinedTextField(
-                    value = hora,
-                    onValueChange = {
-                        hora = it
-                        erro = null
-                    },
-                    label = { Text("Hora") },
-                    placeholder = { Text("Ex.: 14:30") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-                OutlinedTextField(
-                    value = local,
-                    onValueChange = {
-                        local = it
-                        erro = null
-                    },
-                    label = { Text("Local") },
-                    placeholder = { Text("Ex.: Centro de Saúde") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-                if (erro != null) {
-                    Text(
-                        text = erro!!,
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    when {
-                        especialidade.isBlank() -> erro = "Indique a especialidade."
-                        data.isBlank() -> erro = "Indique a data da consulta."
-                        hora.isBlank() -> erro = "Indique a hora da consulta."
-                        local.isBlank() -> erro = "Indique o local da consulta."
-                        else -> onGuardar(
-                            especialidade.trim(),
-                            data.trim(),
-                            hora.trim(),
-                            local.trim()
-                        )
-                    }
-                }
-            ) {
-                Text("Guardar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
-            }
-        }
-    )
-}
-
 @Preview(name = "Cuidador - Consultas", showSystemUi = true, device = Devices.PIXEL_7)
 @Composable
 private fun CuidadorConsultasScreenPreview() {
@@ -368,8 +300,12 @@ private fun CuidadorConsultasScreenPreview() {
             bottomBar = { CuidadorBottomNavigationBar(CuidadorTab.CONSULTAS, {}) }
         ) { innerPadding ->
             CuidadorConsultasScreen(
-                consultas = MockData.consultasIniciais,
-                onAdicionarConsulta = { _, _, _, _ -> },
+                utentes = MockData.utentesIniciais,
+                utenteSelecionado = MockData.utentesIniciais.first(),
+                onUtenteSelecionado = {},
+                consultas = MockData.consultasIniciais.filter { it.utenteId == 1L },
+                onAdicionarConsulta = {},
+                onEditarConsulta = {},
                 onApagarConsulta = {},
                 modifier = Modifier.padding(innerPadding)
             )

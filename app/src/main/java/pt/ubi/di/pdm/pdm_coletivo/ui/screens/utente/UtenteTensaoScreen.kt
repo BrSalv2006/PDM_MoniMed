@@ -34,12 +34,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.MoniMedTheme
 
+/**
+ * Pontos 5, 11 e 18 de wireframes.pdf — Ecrã unificado de Registo de Tensão Arterial.
+ * Reutilizado no Utente Dependente, Utente Autónomo (com barra SOS) e Cuidador (sem barra SOS).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UtenteTensaoScreen(
     onVoltar: () -> Unit,
     onGuardarTensao: (maxima: Int, minima: Int) -> Unit,
-    onAcionarSos: () -> Unit,
+    onAcionarSos: () -> Unit = {},
+    mostrarSosBar: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     var maximaText by remember { mutableStateOf("") }
@@ -71,7 +76,11 @@ fun UtenteTensaoScreen(
                 )
             )
         },
-        bottomBar = { SosEmergenciaBottomBar(onAcionarSos = onAcionarSos) }
+        bottomBar = {
+            if (mostrarSosBar) {
+                SosEmergenciaBottomBar(onAcionarSos = onAcionarSos)
+            }
+        }
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -135,10 +144,14 @@ fun UtenteTensaoScreen(
                 onClick = {
                     val max = maximaText.toIntOrNull()
                     val min = minimaText.toIntOrNull()
-                    if (max == null || min == null || max <= 0 || min <= 0) {
-                        erro = "Introduza valores válidos para a máxima e mínima."
-                    } else {
-                        onGuardarTensao(max, min)
+                    when {
+                        max == null || min == null || max <= 0 || min <= 0 -> {
+                            erro = "Introduza valores válidos para a máxima e mínima."
+                        }
+                        min >= max -> {
+                            erro = "A mínima deve ser inferior à máxima."
+                        }
+                        else -> onGuardarTensao(max, min)
                     }
                 },
                 modifier = Modifier
@@ -156,7 +169,7 @@ fun UtenteTensaoScreen(
     }
 }
 
-@Preview(name = "Utente - Tensão", showSystemUi = true)
+@Preview(name = "Utente - Registo de Tensão", showSystemUi = true)
 @Composable
 private fun UtenteTensaoPreview() {
     MoniMedTheme {

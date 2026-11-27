@@ -16,11 +16,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Elderly
 import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SupervisorAccount
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,9 +34,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.MoniMedTheme
 
+/**
+ * Ponto 1 de wireframes.pdf — Escolha de Perfil (3 perfis: Utente, Autónomo e Cuidador).
+ */
 @Composable
 fun SelecaoPerfilScreen(
     onSelecionarUtente: () -> Unit,
+    onSelecionarAutonomo: () -> Unit,
     onSelecionarCuidador: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -79,8 +85,9 @@ fun SelecaoPerfilScreen(
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(40.dp))
+        Spacer(modifier = Modifier.height(36.dp))
 
+        // 1. Utente (dependente de cuidador — destaque máximo para baixa literacia digital)
         Button(
             onClick = onSelecionarUtente,
             modifier = Modifier
@@ -101,23 +108,47 @@ fun SelecaoPerfilScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
+        // 2. Utente autónomo
         FilledTonalButton(
-            onClick = onSelecionarCuidador,
+            onClick = onSelecionarAutonomo,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp),
+                .height(62.dp),
             shape = RoundedCornerShape(16.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.SupervisorAccount,
+                imageVector = Icons.Default.Person,
                 contentDescription = null,
                 modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = "Sou cuidador ou autónomo",
+                text = "Sou autónomo",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 3. Cuidador
+        OutlinedButton(
+            onClick = onSelecionarCuidador,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.SupervisorAccount,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "Sou cuidador",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -125,10 +156,14 @@ fun SelecaoPerfilScreen(
     }
 }
 
-@Preview(name = "Seleção de Perfil", showSystemUi = true)
+@Preview(name = "Seleção de Perfil (3 Perfis)", showSystemUi = true)
 @Composable
 private fun SelecaoPerfilPreview() {
     MoniMedTheme {
-        SelecaoPerfilScreen(onSelecionarUtente = {}, onSelecionarCuidador = {})
+        SelecaoPerfilScreen(
+            onSelecionarUtente = {},
+            onSelecionarAutonomo = {},
+            onSelecionarCuidador = {}
+        )
     }
 }

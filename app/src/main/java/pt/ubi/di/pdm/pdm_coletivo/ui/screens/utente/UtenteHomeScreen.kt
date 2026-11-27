@@ -24,6 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,16 +43,24 @@ import pt.ubi.di.pdm.pdm_coletivo.ui.model.MedicamentoUi
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.MockData
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.MoniMedTheme
 
+/**
+ * Pontos 3 e 10 de wireframes.pdf — Página Principal do Utente (dependente e autónomo).
+ * - Agrupa vários medicamentos à mesma hora com um único botão "TOMEI".
+ * - Cartão "PRÓXIMA CONSULTA" só aparece quando a data se aproxima (proximaConsulta != null && isProxima).
+ * - No modo Autónomo (isAutonomo = true), inclui o botão "Consultas".
+ */
 @Composable
 fun UtenteHomeScreen(
     nomeUtente: String,
-    proximaToma: MedicamentoUi?,
+    proximasTomas: List<MedicamentoUi>,
     proximaConsulta: ConsultaUi?,
-    onMarcarTomaComoTomada: (MedicamentoUi) -> Unit,
+    onMarcarTomasComoTomadas: (List<MedicamentoUi>) -> Unit,
     onAbrirMedicamentos: () -> Unit,
     onAbrirTensao: () -> Unit,
     onAcionarSos: () -> Unit,
     onSairModoUtente: () -> Unit,
+    isAutonomo: Boolean = false,
+    onAbrirConsultas: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Scaffold(
@@ -88,23 +97,23 @@ fun UtenteHomeScreen(
                 IconButton(onClick = onSairModoUtente) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Logout,
-                        contentDescription = "Trocar perfil",
+                        contentDescription = "Terminar sessão",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Cartão Próxima Toma
+            // Cartão Próxima Toma (suporta 1 ou vários medicamentos à mesma hora)
             Column {
                 Text(
-                    text = "Próxima toma",
+                    text = if (proximasTomas.size > 1) "Próximas tomas" else "Próxima toma",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
-                if (proximaToma != null) {
+                if (proximasTomas.isNotEmpty()) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(18.dp),
@@ -113,61 +122,73 @@ fun UtenteHomeScreen(
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(84.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Medication,
-                                    contentDescription = "Embalagem",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(44.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(16.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = proximaToma.nome,
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = proximaToma.dose,
-                                    fontSize = 15.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "Horário: ${proximaToma.horariosFormatados}",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Button(
-                                    onClick = { onMarcarTomaComoTomada(proximaToma) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp),
-                                    shape = RoundedCornerShape(12.dp)
+                            proximasTomas.forEachIndexed { index, med ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "TOMEI",
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.ExtraBold
+                                    Box(
+                                        modifier = Modifier
+                                            .size(70.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Medication,
+                                            contentDescription = "Embalagem",
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(36.dp)
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.width(14.dp))
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = med.nome,
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = med.dose,
+                                            fontSize = 15.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "Horário: ${med.horariosFormatados}",
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                if (index < proximasTomas.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
                                     )
                                 }
+                            }
+
+                            Button(
+                                onClick = { onMarcarTomasComoTomadas(proximasTomas) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = if (proximasTomas.size > 1) "TOMEI TODOS" else "TOMEI",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
                             }
                         }
                     }
@@ -190,12 +211,12 @@ fun UtenteHomeScreen(
                 }
             }
 
-            // Botões grandes de navegação (Medicamentos e Tensão)
+            // Botões grandes de navegação
             Button(
                 onClick = onAbrirMedicamentos,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(74.dp),
+                    .height(72.dp),
                 shape = RoundedCornerShape(18.dp)
             ) {
                 Icon(
@@ -215,7 +236,7 @@ fun UtenteHomeScreen(
                 onClick = onAbrirTensao,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(74.dp),
+                    .height(72.dp),
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.secondary
@@ -234,45 +255,70 @@ fun UtenteHomeScreen(
                 )
             }
 
-            // Cartão Próxima Consulta
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                )
-            ) {
-                Row(
+            // Botão Consultas exclusivo do Utente Autónomo (Ponto 10)
+            if (isAutonomo) {
+                Button(
+                    onClick = onAbrirConsultas,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .height(72.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
                 ) {
                     Icon(
                         imageVector = Icons.Default.CalendarMonth,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(28.dp)
                     )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column {
-                        Text(
-                            text = "PRÓXIMA CONSULTA",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "Consultas",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Cartão Próxima Consulta — apenas aparece quando há consulta próxima (Ponto 3)
+            if (proximaConsulta != null && proximaConsulta.isProxima) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CalendarMonth,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(34.dp)
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = if (proximaConsulta != null) {
-                                "${proximaConsulta.especialidade} — ${proximaConsulta.dataCurta} às ${proximaConsulta.hora}"
-                            } else {
-                                "Sem consultas marcadas"
-                            },
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                text = "PRÓXIMA CONSULTA",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "${proximaConsulta.especialidade} — ${proximaConsulta.dataCurta} às ${proximaConsulta.hora}",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
                     }
                 }
             }
@@ -280,19 +326,38 @@ fun UtenteHomeScreen(
     }
 }
 
-@Preview(name = "Utente - Home", showSystemUi = true)
+@Preview(name = "Utente Dependente - Home", showSystemUi = true)
 @Composable
 private fun UtenteHomePreview() {
     MoniMedTheme {
         UtenteHomeScreen(
-            nomeUtente = MockData.definicoesIniciais.nomeUtente,
-            proximaToma = MockData.medicamentosIniciais.first { !it.tomadoHoje },
+            nomeUtente = MockData.utentesIniciais.first().nome,
+            proximasTomas = MockData.medicamentosIniciais.filter { it.utenteId == 1L && !it.tomadoHoje }.take(2),
             proximaConsulta = MockData.consultasIniciais.first(),
-            onMarcarTomaComoTomada = {},
+            onMarcarTomasComoTomadas = {},
             onAbrirMedicamentos = {},
             onAbrirTensao = {},
             onAcionarSos = {},
             onSairModoUtente = {}
+        )
+    }
+}
+
+@Preview(name = "Utente Autónomo - Home", showSystemUi = true)
+@Composable
+private fun AutonomoHomePreview() {
+    MoniMedTheme {
+        UtenteHomeScreen(
+            nomeUtente = MockData.perfilAutonomoInicial.nome,
+            proximasTomas = MockData.medicamentosIniciais.filter { it.utenteId == 1L && !it.tomadoHoje }.take(1),
+            proximaConsulta = MockData.consultasIniciais.first(),
+            onMarcarTomasComoTomadas = {},
+            onAbrirMedicamentos = {},
+            onAbrirTensao = {},
+            onAcionarSos = {},
+            onSairModoUtente = {},
+            isAutonomo = true,
+            onAbrirConsultas = {}
         )
     }
 }

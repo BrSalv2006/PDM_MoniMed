@@ -19,16 +19,12 @@ import pt.ubi.di.pdm.pdm_coletivo.ui.model.ConsultaUi
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.MedicamentoUi
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.MockData
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.RegistoTensaoUi
+import pt.ubi.di.pdm.pdm_coletivo.ui.model.UtenteUi
+import pt.ubi.di.pdm.pdm_coletivo.ui.screens.comuns.ConsultaFormScreen
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.MoniMedTheme
 
 /**
- * Catálogo completo de Compose Previews para o Modo Cuidador.
- *
- * Como usar no Android Studio:
- * 1. Abre este ficheiro e seleciona a vista "Split" (ou "Design") no canto superior direito.
- * 2. Vês todos os ecrãs do Modo Cuidador lado a lado, já com a Bottom Navigation Bar nos 5 separadores principais.
- * 3. No preview "0. Fluxo Interativo", clica em "Start Interactive Mode" para navegar
- *    entre os 5 separadores, abrir detalhes/edição de medicamentos, diálogos e TimePicker.
+ * Catálogo completo de Compose Previews para o Modo Cuidador (Pontos 13 a 18 de wireframes.pdf).
  */
 
 @Preview(
@@ -39,7 +35,8 @@ import pt.ubi.di.pdm.pdm_coletivo.ui.theme.MoniMedTheme
 @Composable
 fun PreviewCuidadorFluxoInterativo() {
     MoniMedTheme {
-        var definicoes by remember { mutableStateOf(MockData.definicoesIniciais) }
+        var definicoes by remember { mutableStateOf(MockData.definicoesCuidadorIniciais) }
+        val utentes = remember { mutableStateListOf(*MockData.utentesIniciais.toTypedArray()) }
         val medicamentos = remember { mutableStateListOf(*MockData.medicamentosIniciais.toTypedArray()) }
         val consultas = remember { mutableStateListOf(*MockData.consultasIniciais.toTypedArray()) }
         val registosTensao = remember { mutableStateListOf(*MockData.registosTensaoIniciais.toTypedArray()) }
@@ -47,28 +44,30 @@ fun PreviewCuidadorFluxoInterativo() {
 
         CuidadorMainScaffold(
             definicoes = definicoes,
+            utentes = utentes,
             medicamentos = medicamentos,
             consultas = consultas,
             registosTensao = registosTensao,
             alertas = alertas,
             onCopiarCodigo = {},
-            onGuardarMedicamento = { id, nome, dose, horarios, stockAtual, stockMinimo ->
+            onGuardarUtente = { id, nome, idade, morada, telefone ->
+                if (id == null) {
+                    val novoId = (utentes.maxOfOrNull { it.id } ?: 0L) + 1L
+                    utentes.add(UtenteUi(novoId, nome, idade, morada, telefone))
+                } else {
+                    val idx = utentes.indexOfFirst { it.id == id }
+                    if (idx >= 0) utentes[idx] = utentes[idx].copy(nome = nome, idade = idade, morada = morada, telefone = telefone)
+                }
+            },
+            onApagarUtente = { u -> utentes.removeAll { it.id == u.id } },
+            onGuardarMedicamento = { id, utenteId, nome, dose, horarios, stockAtual, stockMinimo ->
                 if (id == null) {
                     val novoId = (medicamentos.maxOfOrNull { it.id } ?: 0L) + 1L
-                    medicamentos.add(
-                        MedicamentoUi(
-                            id = novoId,
-                            nome = nome,
-                            dose = dose,
-                            horarios = horarios,
-                            stockAtual = stockAtual,
-                            stockMinimo = stockMinimo
-                        )
-                    )
+                    medicamentos.add(MedicamentoUi(novoId, utenteId, nome, dose, horarios, stockAtual, stockMinimo))
                 } else {
-                    val index = medicamentos.indexOfFirst { it.id == id }
-                    if (index >= 0) {
-                        medicamentos[index] = medicamentos[index].copy(
+                    val idx = medicamentos.indexOfFirst { it.id == id }
+                    if (idx >= 0) {
+                        medicamentos[idx] = medicamentos[idx].copy(
                             nome = nome,
                             dose = dose,
                             horarios = horarios,
@@ -79,77 +78,55 @@ fun PreviewCuidadorFluxoInterativo() {
                 }
             },
             onApagarMedicamento = { med -> medicamentos.removeAll { it.id == med.id } },
-            onTirarFotoMedicamento = {},
-            onAdicionarConsulta = { especialidade, data, hora, local ->
-                val novoId = (consultas.maxOfOrNull { it.id } ?: 0L) + 1L
-                consultas.add(
-                    ConsultaUi(
-                        id = novoId,
-                        especialidade = especialidade,
-                        data = data,
-                        dataCurta = data.take(6),
-                        hora = hora,
-                        local = local
-                    )
-                )
+            onTirarFoto = {},
+            onGuardarConsulta = { id, utenteId, especialidade, data, hora, local ->
+                if (id == null) {
+                    val novoId = (consultas.maxOfOrNull { it.id } ?: 0L) + 1L
+                    consultas.add(ConsultaUi(novoId, utenteId, especialidade, data, data.take(6), hora, local))
+                } else {
+                    val idx = consultas.indexOfFirst { it.id == id }
+                    if (idx >= 0) {
+                        consultas[idx] = consultas[idx].copy(especialidade = especialidade, data = data, hora = hora, local = local)
+                    }
+                }
             },
-            onApagarConsulta = { consulta -> consultas.removeAll { it.id == consulta.id } },
-            onAdicionarTensao = { maxima, minima, dataHora ->
+            onApagarConsulta = { c -> consultas.removeAll { it.id == c.id } },
+            onAdicionarTensao = { utenteId, maxima, minima ->
                 val novoId = (registosTensao.maxOfOrNull { it.id } ?: 0L) + 1L
-                registosTensao.add(
-                    0,
-                    RegistoTensaoUi(
-                        id = novoId,
-                        dataHora = dataHora,
-                        maxima = maxima,
-                        minima = minima
-                    )
-                )
+                registosTensao.add(0, RegistoTensaoUi(novoId, utenteId, "Hoje, agora", maxima, minima))
             },
             onPartilharTensao = {},
-            onGuardarDefinicoes = { nome, tel, quedas ->
-                definicoes = definicoes.copy(
-                    nomeUtente = nome.ifBlank { definicoes.nomeUtente },
-                    telefoneSos = tel.ifBlank { definicoes.telefoneSos },
-                    detecaoQuedasAtiva = quedas
-                )
-            },
+            onGuardarDefinicoes = { quedas -> definicoes = definicoes.copy(detecaoQuedasAtiva = quedas) },
             onTerminarSessao = {}
         )
     }
 }
 
-@Preview(
-    name = "1a. Resumo (Com Alertas - Claro)",
-    showSystemUi = true,
-    device = Devices.PIXEL_7
-)
-@Preview(
-    name = "1b. Resumo (Com Alertas - Escuro)",
-    showSystemUi = true,
-    device = Devices.PIXEL_7,
-    uiMode = Configuration.UI_MODE_NIGHT_YES
-)
+@Preview(name = "1a. Home (Claro)", showSystemUi = true, device = Devices.PIXEL_7)
+@Preview(name = "1b. Home (Escuro)", showSystemUi = true, device = Devices.PIXEL_7, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-fun PreviewCuidadorResumoComAlertas() {
+fun PreviewCuidadorHome() {
     MoniMedTheme {
         Scaffold(
-            bottomBar = { CuidadorBottomNavigationBar(CuidadorTab.RESUMO, {}) }
+            bottomBar = { CuidadorBottomNavigationBar(CuidadorTab.HOME, {}) }
         ) { innerPadding ->
             CuidadorResumoScreen(
                 state = CuidadorResumoUiState(
-                    nomeUtente = MockData.definicoesIniciais.nomeUtente,
-                    codigoUtenteFormatado = MockData.definicoesIniciais.codigoFormatado,
-                    tomasConcluidasHoje = 2,
-                    totalTomasHoje = 4,
+                    nomeCuidador = MockData.definicoesCuidadorIniciais.nomeCuidador,
+                    totalUtentes = MockData.utentesIniciais.size,
+                    codigoCuidadorFormatado = MockData.definicoesCuidadorIniciais.codigoFormatado,
+                    tomasConcluidasHoje = 3,
+                    totalTomasHoje = 7,
                     proximaToma = MockData.medicamentosIniciais.firstOrNull { !it.tomadoHoje },
-                    medicamentosStockBaixo = 1,
+                    medicamentosStockBaixo = 2,
                     proximaConsulta = MockData.consultasIniciais.first(),
                     ultimaTensao = MockData.registosTensaoIniciais.first(),
                     ultimasTensoes = MockData.registosTensaoIniciais,
                     alertas = MockData.alertasIniciais
                 ),
                 onCopiarCodigo = {},
+                onAbrirDefinicoes = {},
+                onNavigateToUtentes = {},
                 onNavigateToMedicacao = {},
                 onNavigateToConsultas = {},
                 onNavigateToTensao = {},
@@ -159,45 +136,58 @@ fun PreviewCuidadorResumoComAlertas() {
     }
 }
 
-@Preview(
-    name = "1c. Resumo (Sem Alertas)",
-    showSystemUi = true,
-    device = Devices.PIXEL_7
-)
+@Preview(name = "2. Definições (Secundário)", showSystemUi = true, device = Devices.PIXEL_7)
 @Composable
-fun PreviewCuidadorResumoSemAlertas() {
+fun PreviewCuidadorDefinicoes() {
+    MoniMedTheme {
+        CuidadorDefinicoesScreen(
+            definicoes = MockData.definicoesCuidadorIniciais,
+            onVoltar = {},
+            onCopiarCodigo = {},
+            onGuardarAlteracoes = {},
+            onTerminarSessao = {}
+        )
+    }
+}
+
+@Preview(name = "3a. Utentes", showSystemUi = true, device = Devices.PIXEL_7)
+@Composable
+fun PreviewCuidadorUtentes() {
     MoniMedTheme {
         Scaffold(
-            bottomBar = { CuidadorBottomNavigationBar(CuidadorTab.RESUMO, {}) }
+            bottomBar = { CuidadorBottomNavigationBar(CuidadorTab.UTENTES, {}) }
         ) { innerPadding ->
-            CuidadorResumoScreen(
-                state = CuidadorResumoUiState(
-                    nomeUtente = MockData.definicoesIniciais.nomeUtente,
-                    codigoUtenteFormatado = MockData.definicoesIniciais.codigoFormatado,
-                    tomasConcluidasHoje = 4,
-                    totalTomasHoje = 4,
-                    proximaToma = null,
-                    medicamentosStockBaixo = 0,
-                    proximaConsulta = MockData.consultasIniciais.first(),
-                    ultimaTensao = MockData.registosTensaoIniciais.first(),
-                    ultimasTensoes = MockData.registosTensaoIniciais,
-                    alertas = emptyList()
-                ),
-                onCopiarCodigo = {},
-                onNavigateToMedicacao = {},
-                onNavigateToConsultas = {},
-                onNavigateToTensao = {},
+            CuidadorUtentesScreen(
+                utentes = MockData.utentesIniciais.map { u ->
+                    UtenteResumoItem(
+                        utente = u,
+                        totalMedicamentos = MockData.medicamentosIniciais.count { it.utenteId == u.id },
+                        totalAvisos = MockData.alertasIniciais.count { it.utenteId == u.id }
+                    )
+                },
+                onAdicionarUtente = {},
+                onVerOuEditarUtente = {},
+                onApagarUtente = {},
                 modifier = Modifier.padding(innerPadding)
             )
         }
     }
 }
 
-@Preview(
-    name = "2. Medicação",
-    showSystemUi = true,
-    device = Devices.PIXEL_7
-)
+@Preview(name = "3b. Novo Utente", showSystemUi = true, device = Devices.PIXEL_7)
+@Composable
+fun PreviewCuidadorNovoUtente() {
+    MoniMedTheme {
+        CuidadorEditUtenteScreen(
+            utenteExistente = null,
+            onVoltar = {},
+            onTirarFoto = {},
+            onGuardar = { _, _, _, _, _ -> }
+        )
+    }
+}
+
+@Preview(name = "4a. Medicação", showSystemUi = true, device = Devices.PIXEL_7)
 @Composable
 fun PreviewCuidadorMedicamentos() {
     MoniMedTheme {
@@ -205,7 +195,10 @@ fun PreviewCuidadorMedicamentos() {
             bottomBar = { CuidadorBottomNavigationBar(CuidadorTab.MEDICACAO, {}) }
         ) { innerPadding ->
             CuidadorMedicamentosScreen(
-                medicamentos = MockData.medicamentosIniciais,
+                utentes = MockData.utentesIniciais,
+                utenteSelecionado = MockData.utentesIniciais.first(),
+                onUtenteSelecionado = {},
+                medicamentos = MockData.medicamentosIniciais.filter { it.utenteId == 1L },
                 onVerMedicamento = {},
                 onAdicionarMedicamento = {},
                 onEditarMedicamento = {},
@@ -216,11 +209,7 @@ fun PreviewCuidadorMedicamentos() {
     }
 }
 
-@Preview(
-    name = "3a. Ver Medicamento (Detalhe)",
-    showSystemUi = true,
-    device = Devices.PIXEL_7
-)
+@Preview(name = "4b. Ver Medicamento", showSystemUi = true, device = Devices.PIXEL_7)
 @Composable
 fun PreviewCuidadorVerMedicamento() {
     MoniMedTheme {
@@ -233,28 +222,7 @@ fun PreviewCuidadorVerMedicamento() {
     }
 }
 
-@Preview(
-    name = "3b. Novo Medicamento",
-    showSystemUi = true,
-    device = Devices.PIXEL_7
-)
-@Composable
-fun PreviewCuidadorNovoMedicamento() {
-    MoniMedTheme {
-        CuidadorEditMedicamentoScreen(
-            medicamentoExistente = null,
-            onVoltar = {},
-            onTirarFoto = {},
-            onGuardar = { _, _, _, _, _, _ -> }
-        )
-    }
-}
-
-@Preview(
-    name = "3c. Editar Medicamento",
-    showSystemUi = true,
-    device = Devices.PIXEL_7
-)
+@Preview(name = "4c. Editar Medicamento", showSystemUi = true, device = Devices.PIXEL_7)
 @Composable
 fun PreviewCuidadorEditarMedicamento() {
     MoniMedTheme {
@@ -267,11 +235,7 @@ fun PreviewCuidadorEditarMedicamento() {
     }
 }
 
-@Preview(
-    name = "4. Consultas",
-    showSystemUi = true,
-    device = Devices.PIXEL_7
-)
+@Preview(name = "5a. Consultas", showSystemUi = true, device = Devices.PIXEL_7)
 @Composable
 fun PreviewCuidadorConsultas() {
     MoniMedTheme {
@@ -279,8 +243,12 @@ fun PreviewCuidadorConsultas() {
             bottomBar = { CuidadorBottomNavigationBar(CuidadorTab.CONSULTAS, {}) }
         ) { innerPadding ->
             CuidadorConsultasScreen(
-                consultas = MockData.consultasIniciais,
-                onAdicionarConsulta = { _, _, _, _ -> },
+                utentes = MockData.utentesIniciais,
+                utenteSelecionado = MockData.utentesIniciais.first(),
+                onUtenteSelecionado = {},
+                consultas = MockData.consultasIniciais.filter { it.utenteId == 1L },
+                onAdicionarConsulta = {},
+                onEditarConsulta = {},
                 onApagarConsulta = {},
                 modifier = Modifier.padding(innerPadding)
             )
@@ -288,11 +256,19 @@ fun PreviewCuidadorConsultas() {
     }
 }
 
-@Preview(
-    name = "5. Histórico de Tensão",
-    showSystemUi = true,
-    device = Devices.PIXEL_7
-)
+@Preview(name = "5b. Nova Consulta", showSystemUi = true, device = Devices.PIXEL_7)
+@Composable
+fun PreviewCuidadorNovaConsulta() {
+    MoniMedTheme {
+        ConsultaFormScreen(
+            consultaExistente = null,
+            onVoltar = {},
+            onGuardar = { _, _, _, _, _ -> }
+        )
+    }
+}
+
+@Preview(name = "6. Histórico de Tensão", showSystemUi = true, device = Devices.PIXEL_7)
 @Composable
 fun PreviewCuidadorTensao() {
     MoniMedTheme {
@@ -300,31 +276,12 @@ fun PreviewCuidadorTensao() {
             bottomBar = { CuidadorBottomNavigationBar(CuidadorTab.TENSAO, {}) }
         ) { innerPadding ->
             CuidadorTensaoScreen(
-                registos = MockData.registosTensaoIniciais,
-                onAdicionarTensao = { _, _, _ -> },
+                utentes = MockData.utentesIniciais,
+                utenteSelecionado = MockData.utentesIniciais.first(),
+                onUtenteSelecionado = {},
+                registos = MockData.registosTensaoIniciais.filter { it.utenteId == 1L },
+                onAbrirNovaTensao = {},
                 onPartilharHistorico = {},
-                modifier = Modifier.padding(innerPadding)
-            )
-        }
-    }
-}
-
-@Preview(
-    name = "6. Definições",
-    showSystemUi = true,
-    device = Devices.PIXEL_7
-)
-@Composable
-fun PreviewCuidadorDefinicoes() {
-    MoniMedTheme {
-        Scaffold(
-            bottomBar = { CuidadorBottomNavigationBar(CuidadorTab.DEFINICOES, {}) }
-        ) { innerPadding ->
-            CuidadorDefinicoesScreen(
-                definicoes = MockData.definicoesIniciais,
-                onCopiarCodigo = {},
-                onGuardarAlteracoes = { _, _, _ -> },
-                onTerminarSessao = {},
                 modifier = Modifier.padding(innerPadding)
             )
         }

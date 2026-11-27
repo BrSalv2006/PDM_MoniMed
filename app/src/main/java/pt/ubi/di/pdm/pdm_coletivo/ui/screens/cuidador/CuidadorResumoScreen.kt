@@ -28,13 +28,14 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -66,6 +67,10 @@ import pt.ubi.di.pdm.pdm_coletivo.ui.theme.SosRed
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.SosRedBg
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.SosRedDarkBg
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.SosRedDarkText
+import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusLow
+import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusLowBg
+import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusLowDarkBg
+import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusLowDarkText
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusSuccess
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusSuccessBg
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusSuccessDarkBg
@@ -76,8 +81,9 @@ import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusWarningDarkBg
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusWarningDarkText
 
 data class CuidadorResumoUiState(
-    val nomeUtente: String,
-    val codigoUtenteFormatado: String,
+    val nomeCuidador: String,
+    val totalUtentes: Int,
+    val codigoCuidadorFormatado: String,
     val tomasConcluidasHoje: Int,
     val totalTomasHoje: Int,
     val proximaToma: MedicamentoUi?,
@@ -88,10 +94,17 @@ data class CuidadorResumoUiState(
     val alertas: List<AlertaUi>
 )
 
+/**
+ * Ponto 13 de wireframes.pdf — Página Principal do Cuidador:
+ * Cabeçalho com MoniMed, avatar e nome do cuidador, "Acompanhamento de X pessoas",
+ * PIN copiável e botão de Definições (⚙️), seguido dos cartões de resumo clínico.
+ */
 @Composable
 fun CuidadorResumoScreen(
     state: CuidadorResumoUiState,
     onCopiarCodigo: () -> Unit,
+    onAbrirDefinicoes: () -> Unit,
+    onNavigateToUtentes: () -> Unit,
     onNavigateToMedicacao: () -> Unit,
     onNavigateToConsultas: () -> Unit,
     onNavigateToTensao: () -> Unit,
@@ -104,16 +117,19 @@ fun CuidadorResumoScreen(
         contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Cabeçalho clínico de perfil do utente (azul MoniMed) com chip copiável do código
+        // 1. Cabeçalho clínico do cuidador com Definições no topo direito e PIN copiável
         item {
-            UtenteProfileHeroHeader(
-                nomeUtente = state.nomeUtente,
-                codigoFormatado = state.codigoUtenteFormatado,
-                onCopiarCodigo = onCopiarCodigo
+            CuidadorHeroHeader(
+                nomeCuidador = state.nomeCuidador,
+                totalUtentes = state.totalUtentes,
+                codigoFormatado = state.codigoCuidadorFormatado,
+                onCopiarCodigo = onCopiarCodigo,
+                onAbrirDefinicoes = onAbrirDefinicoes,
+                onClickUtentes = onNavigateToUtentes
             )
         }
 
-        // 2. Cartão principal: Anel de Progresso das Tomas de Hoje + Próxima Toma
+        // 2. Cartão principal: Plano de Medicação com Anel de Progresso
         item {
             AdesaoMedicacaoCard(
                 concluidas = state.tomasConcluidasHoje,
@@ -125,7 +141,7 @@ fun CuidadorResumoScreen(
             )
         }
 
-        // 3. Secção Atenção Hoje (Alertas prioritários)
+        // 3. Secção Alertas
         item {
             Row(
                 modifier = Modifier
@@ -135,7 +151,7 @@ fun CuidadorResumoScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Atenção Hoje",
+                    text = "Alertas",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
@@ -175,10 +191,10 @@ fun CuidadorResumoScreen(
             }
         }
 
-        // 4. Secção Sinais Vitais & Agenda
+        // 4. Secção Tensão Arterial e Agenda
         item {
             Text(
-                text = "Sinais Vitais & Agenda",
+                text = "Tensão Arterial e Agenda",
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
@@ -186,7 +202,6 @@ fun CuidadorResumoScreen(
             )
         }
 
-        // Cartão de Tensão Arterial com mini gráfico de tendência
         item {
             TensaoMonitorCard(
                 ultimaTensao = state.ultimaTensao,
@@ -196,7 +211,6 @@ fun CuidadorResumoScreen(
             )
         }
 
-        // Cartão de Próxima Consulta estilo bilhete clínico
         item {
             ProximaConsultaTicketCard(
                 consulta = state.proximaConsulta,
@@ -208,17 +222,26 @@ fun CuidadorResumoScreen(
 }
 
 @Composable
-private fun UtenteProfileHeroHeader(
-    nomeUtente: String,
+private fun CuidadorHeroHeader(
+    nomeCuidador: String,
+    totalUtentes: Int,
     codigoFormatado: String,
-    onCopiarCodigo: () -> Unit
+    onCopiarCodigo: () -> Unit,
+    onAbrirDefinicoes: () -> Unit,
+    onClickUtentes: () -> Unit
 ) {
-    val iniciais = nomeUtente
+    val iniciais = nomeCuidador
         .split(" ")
         .filter { it.isNotBlank() && !it.endsWith(".") }
         .take(2)
         .joinToString("") { it.first().uppercase() }
-        .ifEmpty { "UT" }
+        .ifEmpty { "CU" }
+
+    val acompanhamentoTexto = if (totalUtentes == 1) {
+        "Acompanhamento de 1 pessoa"
+    } else {
+        "Acompanhamento de $totalUtentes pessoas"
+    }
 
     Surface(
         shape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp),
@@ -229,7 +252,7 @@ private fun UtenteProfileHeroHeader(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 20.dp)
+                .padding(start = 20.dp, top = 12.dp, end = 12.dp, bottom = 20.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -238,56 +261,40 @@ private fun UtenteProfileHeroHeader(
             ) {
                 Text(
                     text = "MoniMed",
-                    fontSize = 14.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.6.sp,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
                 )
 
-                // Chip compacto copiável com o Código de Ligação
-                Surface(
-                    onClick = onCopiarCodigo,
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "PIN $codigoFormatado",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Icon(
-                            imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "Copiar código de ligação",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
+                IconButton(onClick = onAbrirDefinicoes) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Definições",
+                        tint = MaterialTheme.colorScheme.onPrimary
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(50.dp)
+                        .size(54.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = iniciais,
-                        fontSize = 18.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onPrimary
                     )
@@ -295,28 +302,61 @@ private fun UtenteProfileHeroHeader(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = nomeUtente,
+                        text = nomeCuidador,
                         fontSize = 21.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Surface(
+                        onClick = onClickUtentes,
+                        color = Color.Transparent
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .background(Color(0xFF81E6A6), CircleShape)
-                        )
-                        Text(
-                            text = "Acompanhamento ativo · Painel do Cuidador",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(Color(0xFF81E6A6), CircleShape)
+                            )
+                            Text(
+                                text = acompanhamentoTexto,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Surface(
+                        onClick = onCopiarCodigo,
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.18f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "PIN $codigoFormatado",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Copiar PIN do cuidador",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -351,7 +391,6 @@ private fun AdesaoMedicacaoCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Anel circular de progresso
                 Box(
                     modifier = Modifier.size(82.dp),
                     contentAlignment = Alignment.Center
@@ -393,7 +432,7 @@ private fun AdesaoMedicacaoCard(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Plano de Medicação",
+                        text = "Plano de medicação",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -401,7 +440,7 @@ private fun AdesaoMedicacaoCard(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = if (proximaToma != null) {
-                            "Próxima: ${proximaToma.nome} (${proximaToma.horarios.firstOrNull() ?: "—"})"
+                            "Próxima: ${proximaToma.nome} às ${proximaToma.horarios.firstOrNull() ?: "—"}"
                         } else {
                             "Todas as tomas de hoje concluídas"
                         },
@@ -462,6 +501,10 @@ private fun TensaoMonitorCard(
     val isDark = isSystemInDarkTheme()
     val estado = ultimaTensao?.estado ?: EstadoTensao.NORMAL
     val (badgeBg, badgeFg) = when (estado) {
+        EstadoTensao.BAIXA -> Pair(
+            if (isDark) StatusLowDarkBg else StatusLowBg,
+            if (isDark) StatusLowDarkText else StatusLow
+        )
         EstadoTensao.NORMAL -> Pair(
             if (isDark) StatusSuccessDarkBg else StatusSuccessBg,
             if (isDark) StatusSuccessDarkText else StatusSuccess
@@ -561,7 +604,6 @@ private fun TensaoMonitorCard(
                     )
                 }
 
-                // Mini gráfico de barras de tendência (últimas medições)
                 if (ultimasTensoes.isNotEmpty()) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -569,8 +611,9 @@ private fun TensaoMonitorCard(
                         modifier = Modifier.height(34.dp)
                     ) {
                         ultimasTensoes.take(5).reversed().forEach { reg ->
-                            val frac = ((reg.maxima - 90).coerceIn(10, 70) / 70f)
+                            val frac = ((reg.maxima - 70).coerceIn(12, 90) / 90f)
                             val barColor = when (reg.estado) {
+                                EstadoTensao.BAIXA -> if (isDark) StatusLowDarkText else StatusLow
                                 EstadoTensao.NORMAL -> MaterialTheme.colorScheme.primary
                                 EstadoTensao.ELEVADA -> if (isDark) StatusWarningDarkText else StatusWarning
                                 EstadoTensao.ALTA -> if (isDark) SosRedDarkText else SosRed
@@ -608,7 +651,6 @@ private fun ProximaConsultaTicketCard(
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
         ) {
-            // Barra lateral azul clínica
             Box(
                 modifier = Modifier
                     .width(6.dp)
@@ -802,32 +844,35 @@ private fun EmptyAlertasCard(modifier: Modifier = Modifier) {
     }
 }
 
-@Preview(name = "Cuidador - Resumo (Novo Home)", showSystemUi = true, device = Devices.PIXEL_7)
+@Preview(name = "Cuidador - Home", showSystemUi = true, device = Devices.PIXEL_7)
 @Composable
 private fun CuidadorResumoScreenPreview() {
     MoniMedTheme {
         Scaffold(
             bottomBar = {
                 CuidadorBottomNavigationBar(
-                    currentTab = CuidadorTab.RESUMO,
+                    currentTab = CuidadorTab.HOME,
                     onTabSelected = {}
                 )
             }
         ) { innerPadding ->
             CuidadorResumoScreen(
                 state = CuidadorResumoUiState(
-                    nomeUtente = MockData.definicoesIniciais.nomeUtente,
-                    codigoUtenteFormatado = MockData.definicoesIniciais.codigoFormatado,
-                    tomasConcluidasHoje = 2,
-                    totalTomasHoje = 4,
+                    nomeCuidador = MockData.definicoesCuidadorIniciais.nomeCuidador,
+                    totalUtentes = MockData.utentesIniciais.size,
+                    codigoCuidadorFormatado = MockData.definicoesCuidadorIniciais.codigoFormatado,
+                    tomasConcluidasHoje = 3,
+                    totalTomasHoje = 7,
                     proximaToma = MockData.medicamentosIniciais.firstOrNull { !it.tomadoHoje },
-                    medicamentosStockBaixo = 1,
+                    medicamentosStockBaixo = 2,
                     proximaConsulta = MockData.consultasIniciais.first(),
                     ultimaTensao = MockData.registosTensaoIniciais.first(),
                     ultimasTensoes = MockData.registosTensaoIniciais,
                     alertas = MockData.alertasIniciais
                 ),
                 onCopiarCodigo = {},
+                onAbrirDefinicoes = {},
+                onNavigateToUtentes = {},
                 onNavigateToMedicacao = {},
                 onNavigateToConsultas = {},
                 onNavigateToTensao = {},

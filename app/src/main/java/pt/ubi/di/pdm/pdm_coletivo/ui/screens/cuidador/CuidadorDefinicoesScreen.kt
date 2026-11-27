@@ -1,6 +1,5 @@
 package pt.ubi.di.pdm.pdm_coletivo.ui.screens.cuidador
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,25 +12,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,48 +40,64 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import pt.ubi.di.pdm.pdm_coletivo.ui.components.CuidadorBottomNavigationBar
-import pt.ubi.di.pdm.pdm_coletivo.ui.components.CuidadorTab
-import pt.ubi.di.pdm.pdm_coletivo.ui.components.ScreenHeader
-import pt.ubi.di.pdm.pdm_coletivo.ui.model.DefinicoesUtenteUi
+import pt.ubi.di.pdm.pdm_coletivo.ui.model.DefinicoesCuidadorUi
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.MockData
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.MoniMedTheme
 
+/**
+ * Ponto 14 de wireframes.pdf — Ecrã secundário de Definições (sem Bottom Bar, com Voltar),
+ * aberto pelo ícone ⚙️ no topo da Página Principal do Cuidador.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CuidadorDefinicoesScreen(
-    definicoes: DefinicoesUtenteUi,
+    definicoes: DefinicoesCuidadorUi,
+    onVoltar: () -> Unit,
     onCopiarCodigo: () -> Unit,
-    onGuardarAlteracoes: (nomeUtente: String, telefoneSos: String, detecaoQuedas: Boolean) -> Unit,
+    onGuardarAlteracoes: (detecaoQuedas: Boolean) -> Unit,
     onTerminarSessao: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var nomeUtente by remember(definicoes) { mutableStateOf(definicoes.nomeUtente) }
-    var telefoneSos by remember(definicoes) { mutableStateOf(definicoes.telefoneSos) }
     var detecaoQuedas by remember(definicoes) { mutableStateOf(definicoes.detecaoQuedasAtiva) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        ScreenHeader(
-            title = "Definições",
-            subtitle = "Configuração do utente e segurança"
-        )
-
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "Definições",
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onVoltar) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Voltar"
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+        }
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Cartão "Código do Utente"
+            // Cartão "Código do cuidador"
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -99,7 +115,7 @@ fun CuidadorDefinicoesScreen(
                 ) {
                     Column {
                         Text(
-                            text = "Código do Utente",
+                            text = "Código do cuidador",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
@@ -116,37 +132,11 @@ fun CuidadorDefinicoesScreen(
                     FilledTonalIconButton(onClick = onCopiarCodigo) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "Copiar código do utente"
+                            contentDescription = "Copiar código do cuidador"
                         )
                     }
                 }
             }
-
-            // Campos editáveis
-            OutlinedTextField(
-                value = nomeUtente,
-                onValueChange = { nomeUtente = it },
-                label = { Text("Nome do Utente") },
-                leadingIcon = {
-                    Icon(imageVector = Icons.Default.Person, contentDescription = null)
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            )
-
-            OutlinedTextField(
-                value = telefoneSos,
-                onValueChange = { telefoneSos = it },
-                label = { Text("Telefone de Emergência (SOS)") },
-                leadingIcon = {
-                    Icon(imageVector = Icons.Default.Phone, contentDescription = null)
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            )
 
             // Opção com Switch: Deteção de Quedas
             Card(
@@ -164,14 +154,14 @@ fun CuidadorDefinicoesScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Deteção de Quedas",
+                            text = "Deteção de quedas",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Dispara alerta SOS automático após 30 segundos em caso de queda",
+                            text = "Dispara alerta SOS automático após 30 segundos em caso de movimento brusco no telemóvel do utente.",
                             fontSize = 12.sp,
                             lineHeight = 17.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -185,30 +175,24 @@ fun CuidadorDefinicoesScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.weight(1f))
 
-            // Botão principal "Guardar Alterações"
+            // Botão principal "Guardar"
             Button(
-                onClick = {
-                    onGuardarAlteracoes(
-                        nomeUtente.trim(),
-                        telefoneSos.trim(),
-                        detecaoQuedas
-                    )
-                },
+                onClick = { onGuardarAlteracoes(detecaoQuedas) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text(
-                    text = "Guardar Alterações",
+                    text = "Guardar",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
 
-            // Botão secundário/destrutivo "Terminar Sessão"
+            // Botão "Terminar sessão"
             OutlinedButton(
                 onClick = onTerminarSessao,
                 modifier = Modifier
@@ -226,13 +210,11 @@ fun CuidadorDefinicoesScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Terminar Sessão",
+                    text = "Terminar sessão",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
@@ -241,16 +223,12 @@ fun CuidadorDefinicoesScreen(
 @Composable
 private fun CuidadorDefinicoesScreenPreview() {
     MoniMedTheme {
-        Scaffold(
-            bottomBar = { CuidadorBottomNavigationBar(CuidadorTab.DEFINICOES, {}) }
-        ) { innerPadding ->
-            CuidadorDefinicoesScreen(
-                definicoes = MockData.definicoesIniciais,
-                onCopiarCodigo = {},
-                onGuardarAlteracoes = { _, _, _ -> },
-                onTerminarSessao = {},
-                modifier = Modifier.padding(innerPadding)
-            )
-        }
+        CuidadorDefinicoesScreen(
+            definicoes = MockData.definicoesCuidadorIniciais,
+            onVoltar = {},
+            onCopiarCodigo = {},
+            onGuardarAlteracoes = {},
+            onTerminarSessao = {}
+        )
     }
 }

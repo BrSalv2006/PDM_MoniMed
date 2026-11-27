@@ -168,7 +168,7 @@ fun UtenteSosScreen(
 private fun UtenteSosPreview() {
     MoniMedTheme {
         UtenteSosScreen(
-            telefoneSos = MockData.definicoesIniciais.telefoneSos,
+            telefoneSos = MockData.definicoesCuidadorIniciais.telefoneCuidador,
             onCancelarEstouBem = {},
             onEnviarAgora = {}
         )

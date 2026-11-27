@@ -12,7 +12,12 @@ val MoniMedSky = Color(0xFF0277BD)
 val MoniMedSkyLight = Color(0xFFE1F5FE)
 val MoniMedSkyDark = Color(0xFF013B5E)
 
-// Estados e alertas
+// Estados e alertas (4 estados de tensão: Baixa, Normal, Elevada, Alta)
+val StatusLow = Color(0xFF0277BD)
+val StatusLowBg = Color(0xFFE1F5FE)
+val StatusLowDarkBg = Color(0xFF0C344D)
+val StatusLowDarkText = Color(0xFF81D4FA)
+
 val StatusSuccess = Color(0xFF2E7D32)
 val StatusSuccessBg = Color(0xFFE8F5E9)
 val StatusSuccessDarkBg = Color(0xFF1B3B22)

@@ -24,6 +24,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -35,6 +38,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,16 +54,25 @@ import androidx.compose.ui.unit.sp
 import pt.ubi.di.pdm.pdm_coletivo.ui.components.CuidadorBottomNavigationBar
 import pt.ubi.di.pdm.pdm_coletivo.ui.components.CuidadorTab
 import pt.ubi.di.pdm.pdm_coletivo.ui.components.ScreenHeader
+import pt.ubi.di.pdm.pdm_coletivo.ui.components.UtenteDropdownSelector
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.MedicamentoUi
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.MockData
+import pt.ubi.di.pdm.pdm_coletivo.ui.model.UtenteUi
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.MoniMedTheme
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusWarning
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusWarningBg
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusWarningDarkBg
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusWarningDarkText
 
+/**
+ * Ponto 16 de wireframes.pdf — Medicamentos no Modo Cuidador com seletor de utente,
+ * botões Editar/Apagar (mediante confirmação) e FAB "+".
+ */
 @Composable
 fun CuidadorMedicamentosScreen(
+    utentes: List<UtenteUi>,
+    utenteSelecionado: UtenteUi?,
+    onUtenteSelecionado: (UtenteUi) -> Unit,
     medicamentos: List<MedicamentoUi>,
     onVerMedicamento: (MedicamentoUi) -> Unit,
     onAdicionarMedicamento: () -> Unit,
@@ -64,6 +80,8 @@ fun CuidadorMedicamentosScreen(
     onApagarMedicamento: (MedicamentoUi) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var medParaApagar by remember { mutableStateOf<MedicamentoUi?>(null) }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -72,7 +90,14 @@ fun CuidadorMedicamentosScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             ScreenHeader(
                 title = "Medicamentos",
-                subtitle = "${medicamentos.size} medicamento(s) no plano"
+                subtitle = "${medicamentos.size} medicamento(s) no plano",
+                actions = {
+                    UtenteDropdownSelector(
+                        utentes = utentes,
+                        utenteSelecionado = utenteSelecionado,
+                        onUtenteSelecionado = onUtenteSelecionado
+                    )
+                }
             )
 
             if (medicamentos.isEmpty()) {
@@ -83,7 +108,7 @@ fun CuidadorMedicamentosScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Ainda não existem medicamentos registados.\nToque em + para adicionar o primeiro.",
+                        text = "Ainda não existem medicamentos registados para este utente.\nToque em + para adicionar o primeiro.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 14.sp
                     )
@@ -99,7 +124,7 @@ fun CuidadorMedicamentosScreen(
                             medicamento = medicamento,
                             onClick = { onVerMedicamento(medicamento) },
                             onEditar = { onEditarMedicamento(medicamento) },
-                            onApagar = { onApagarMedicamento(medicamento) }
+                            onApagar = { medParaApagar = medicamento }
                         )
                     }
                 }
@@ -119,6 +144,33 @@ fun CuidadorMedicamentosScreen(
                 contentDescription = "Adicionar medicamento"
             )
         }
+    }
+
+    if (medParaApagar != null) {
+        val alvo = medParaApagar!!
+        AlertDialog(
+            onDismissRequest = { medParaApagar = null },
+            title = { Text("Apagar medicamento?") },
+            text = {
+                Text("Tem a certeza que pretende apagar ${alvo.nome} (${alvo.dose})?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onApagarMedicamento(alvo)
+                        medParaApagar = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Apagar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { medParaApagar = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
     }
 }
 
@@ -153,7 +205,6 @@ private fun MedicamentoCuidadorCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Miniatura da foto da embalagem (ou placeholder)
                 Box(
                     modifier = Modifier
                         .size(64.dp)
@@ -277,7 +328,10 @@ private fun CuidadorMedicamentosScreenPreview() {
             bottomBar = { CuidadorBottomNavigationBar(CuidadorTab.MEDICACAO, {}) }
         ) { innerPadding ->
             CuidadorMedicamentosScreen(
-                medicamentos = MockData.medicamentosIniciais,
+                utentes = MockData.utentesIniciais,
+                utenteSelecionado = MockData.utentesIniciais.first(),
+                onUtenteSelecionado = {},
+                medicamentos = MockData.medicamentosIniciais.filter { it.utenteId == 1L },
                 onVerMedicamento = {},
                 onAdicionarMedicamento = {},
                 onEditarMedicamento = {},

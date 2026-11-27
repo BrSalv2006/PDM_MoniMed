@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material3.Button
@@ -25,6 +26,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +47,11 @@ import pt.ubi.di.pdm.pdm_coletivo.ui.model.MockData
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.MoniMedTheme
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusSuccess
 
+/**
+ * Pontos 4 e 10 de wireframes.pdf — Medicamentos do Utente e do Utente Autónomo.
+ * Quando `podeGerir = true` (Autónomo), exibe o FAB `+` e permite clicar no cartão
+ * para abrir os detalhes/edição/eliminação do medicamento.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UtenteMedicamentosScreen(
@@ -52,6 +59,9 @@ fun UtenteMedicamentosScreen(
     onVoltar: () -> Unit,
     onToggleTomado: (MedicamentoUi) -> Unit,
     onAcionarSos: () -> Unit,
+    podeGerir: Boolean = false,
+    onVerMedicamento: (MedicamentoUi) -> Unit = {},
+    onAdicionarMedicamento: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Scaffold(
@@ -79,20 +89,44 @@ fun UtenteMedicamentosScreen(
                 )
             )
         },
+        floatingActionButton = {
+            if (podeGerir) {
+                FloatingActionButton(
+                    onClick = onAdicionarMedicamento,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Adicionar medicamento"
+                    )
+                }
+            }
+        },
         bottomBar = { SosEmergenciaBottomBar(onAcionarSos = onAcionarSos) }
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(20.dp),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                top = 20.dp,
+                end = 20.dp,
+                bottom = if (podeGerir) 88.dp else 20.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             items(medicamentos, key = { it.id }) { med ->
                 Card(
+                    onClick = { if (podeGerir) onVerMedicamento(med) },
+                    enabled = podeGerir,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        disabledContainerColor = MaterialTheme.colorScheme.surface
+                    ),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
                     Row(
@@ -171,10 +205,24 @@ fun UtenteMedicamentosScreen(
 private fun UtenteMedicamentosPreview() {
     MoniMedTheme {
         UtenteMedicamentosScreen(
-            medicamentos = MockData.medicamentosIniciais,
+            medicamentos = MockData.medicamentosIniciais.filter { it.utenteId == 1L },
             onVoltar = {},
             onToggleTomado = {},
             onAcionarSos = {}
+        )
+    }
+}
+
+@Preview(name = "Autónomo - Medicamentos", showSystemUi = true)
+@Composable
+private fun AutonomoMedicamentosPreview() {
+    MoniMedTheme {
+        UtenteMedicamentosScreen(
+            medicamentos = MockData.medicamentosIniciais.filter { it.utenteId == 1L },
+            onVoltar = {},
+            onToggleTomado = {},
+            onAcionarSos = {},
+            podeGerir = true
         )
     }
 }

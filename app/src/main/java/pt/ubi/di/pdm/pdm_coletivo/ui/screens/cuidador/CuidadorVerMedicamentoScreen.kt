@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,9 +44,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,18 +73,22 @@ import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusWarningDarkBg
 import pt.ubi.di.pdm.pdm_coletivo.ui.theme.StatusWarningDarkText
 
 /**
- * Ecrã secundário (sem Bottom Bar) dedicado à visualização detalhada de um medicamento,
- * separado do ecrã de edição [CuidadorEditMedicamentoScreen].
+ * Pontos 10 e 16 de wireframes.pdf — Ecrã de Detalhes do Medicamento (sem Bottom Bar),
+ * partilhado entre Utente Autónomo e Cuidador. Inclui botão "Tirar foto", estado
+ * "tomado hoje?", horários, controlo de stock e ações Editar / Apagar (com confirmação).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CuidadorVerMedicamentoScreen(
     medicamento: MedicamentoUi,
     onVoltar: () -> Unit,
+    onTirarFoto: () -> Unit = {},
     onEditar: () -> Unit,
     onApagar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showConfirmarApagar by remember { mutableStateOf(false) }
+
     val isDark = isSystemInDarkTheme()
     val tomadoBg = if (medicamento.tomadoHoje) {
         if (isDark) StatusSuccessDarkBg else StatusSuccessBg
@@ -135,14 +146,13 @@ fun CuidadorVerMedicamentoScreen(
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Foto da embalagem + Nome, Dose e Estado de hoje
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
                     modifier = Modifier
-                        .size(150.dp)
+                        .size(144.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
                         .border(
@@ -157,7 +167,7 @@ fun CuidadorVerMedicamentoScreen(
                             imageVector = Icons.Default.Medication,
                             contentDescription = "Fotografia da embalagem",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(56.dp)
+                            modifier = Modifier.size(54.dp)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
@@ -168,7 +178,22 @@ fun CuidadorVerMedicamentoScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = onTirarFoto,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CameraAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Tirar foto")
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
                     text = medicamento.nome,
@@ -229,7 +254,7 @@ fun CuidadorVerMedicamentoScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Horários da Toma",
+                            text = "Horário de toma",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -243,12 +268,7 @@ fun CuidadorVerMedicamentoScreen(
                         medicamento.horarios.forEach { hora ->
                             AssistChip(
                                 onClick = {},
-                                label = {
-                                    Text(
-                                        text = hora,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                },
+                                label = { Text(text = hora, fontWeight = FontWeight.SemiBold) },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.Schedule,
@@ -262,7 +282,7 @@ fun CuidadorVerMedicamentoScreen(
                 }
             }
 
-            // Cartão de Stock
+            // Cartão de Controlo de Stock
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -281,7 +301,7 @@ fun CuidadorVerMedicamentoScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Controlo de Stock",
+                            text = "Controlo de stock",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (medicamento.isStockBaixo) stockAccent else MaterialTheme.colorScheme.onSurface
@@ -333,9 +353,8 @@ fun CuidadorVerMedicamentoScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-            // Botões de ação
             Button(
                 onClick = onEditar,
                 modifier = Modifier
@@ -350,14 +369,14 @@ fun CuidadorVerMedicamentoScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Editar Medicamento",
+                    text = "Editar medicamento",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
 
             OutlinedButton(
-                onClick = onApagar,
+                onClick = { showConfirmarApagar = true },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp),
@@ -373,12 +392,38 @@ fun CuidadorVerMedicamentoScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Apagar Medicamento",
+                    text = "Apagar medicamento",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
         }
+    }
+
+    if (showConfirmarApagar) {
+        AlertDialog(
+            onDismissRequest = { showConfirmarApagar = false },
+            title = { Text("Apagar medicamento?") },
+            text = {
+                Text("Tem a certeza que pretende apagar ${medicamento.nome} (${medicamento.dose})?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmarApagar = false
+                        onApagar()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Apagar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmarApagar = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
     }
 }
 
@@ -387,7 +432,7 @@ fun CuidadorVerMedicamentoScreen(
 private fun CuidadorVerMedicamentoPreview() {
     MoniMedTheme {
         CuidadorVerMedicamentoScreen(
-            medicamento = MockData.medicamentosIniciais[1], // Stock baixo para demonstrar alerta
+            medicamento = MockData.medicamentosIniciais[1],
             onVoltar = {},
             onEditar = {},
             onApagar = {}

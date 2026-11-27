@@ -18,49 +18,120 @@ import pt.ubi.di.pdm.pdm_coletivo.ui.components.CuidadorBottomNavigationBar
 import pt.ubi.di.pdm.pdm_coletivo.ui.components.CuidadorTab
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.AlertaUi
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.ConsultaUi
-import pt.ubi.di.pdm.pdm_coletivo.ui.model.DefinicoesUtenteUi
+import pt.ubi.di.pdm.pdm_coletivo.ui.model.DefinicoesCuidadorUi
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.MedicamentoUi
 import pt.ubi.di.pdm.pdm_coletivo.ui.model.RegistoTensaoUi
+import pt.ubi.di.pdm.pdm_coletivo.ui.model.UtenteUi
+import pt.ubi.di.pdm.pdm_coletivo.ui.screens.comuns.ConsultaFormScreen
 import pt.ubi.di.pdm.pdm_coletivo.ui.screens.cuidador.CuidadorConsultasScreen
 import pt.ubi.di.pdm.pdm_coletivo.ui.screens.cuidador.CuidadorDefinicoesScreen
 import pt.ubi.di.pdm.pdm_coletivo.ui.screens.cuidador.CuidadorEditMedicamentoScreen
+import pt.ubi.di.pdm.pdm_coletivo.ui.screens.cuidador.CuidadorEditUtenteScreen
 import pt.ubi.di.pdm.pdm_coletivo.ui.screens.cuidador.CuidadorMedicamentosScreen
 import pt.ubi.di.pdm.pdm_coletivo.ui.screens.cuidador.CuidadorResumoScreen
 import pt.ubi.di.pdm.pdm_coletivo.ui.screens.cuidador.CuidadorResumoUiState
 import pt.ubi.di.pdm.pdm_coletivo.ui.screens.cuidador.CuidadorTensaoScreen
+import pt.ubi.di.pdm.pdm_coletivo.ui.screens.cuidador.CuidadorUtentesScreen
 import pt.ubi.di.pdm.pdm_coletivo.ui.screens.cuidador.CuidadorVerMedicamentoScreen
+import pt.ubi.di.pdm.pdm_coletivo.ui.screens.cuidador.UtenteResumoItem
+import pt.ubi.di.pdm.pdm_coletivo.ui.screens.utente.UtenteTensaoScreen
 
 /**
- * Scaffold principal do Modo Cuidador com Bottom Navigation Bar de 5 separadores.
- * Os ecrãs secundários (Ver Medicamento e Adicionar/Editar Medicamento) ocultam
- * a Bottom Bar e apresentam TopAppBar com botão Voltar.
+ * Scaffold principal do Modo Cuidador (Pontos 13 a 18 de wireframes.pdf).
+ * - Bottom Bar de 5 separadores: Home | Utentes | Medicação | Consultas | Tensão
+ * - Ecrãs secundários (sem Bottom Bar): Definições, Novo/Editar Utente,
+ *   Ver/Editar Medicamento, Nova/Editar Consulta e Novo Registo de Tensão.
  */
 @Composable
 fun CuidadorMainScaffold(
-    definicoes: DefinicoesUtenteUi,
+    definicoes: DefinicoesCuidadorUi,
+    utentes: List<UtenteUi>,
     medicamentos: List<MedicamentoUi>,
     consultas: List<ConsultaUi>,
     registosTensao: List<RegistoTensaoUi>,
     alertas: List<AlertaUi>,
     onCopiarCodigo: () -> Unit,
-    onGuardarMedicamento: (id: Long?, nome: String, dose: String, horarios: List<String>, stockAtual: Int, stockMinimo: Int) -> Unit,
+    onGuardarUtente: (id: Long?, nome: String, idade: Int, morada: String, telefone: String) -> Unit,
+    onApagarUtente: (UtenteUi) -> Unit,
+    onGuardarMedicamento: (id: Long?, utenteId: Long, nome: String, dose: String, horarios: List<String>, stockAtual: Int, stockMinimo: Int) -> Unit,
     onApagarMedicamento: (MedicamentoUi) -> Unit,
-    onTirarFotoMedicamento: () -> Unit,
-    onAdicionarConsulta: (especialidade: String, data: String, hora: String, local: String) -> Unit,
+    onTirarFoto: () -> Unit,
+    onGuardarConsulta: (id: Long?, utenteId: Long, especialidade: String, data: String, hora: String, local: String) -> Unit,
     onApagarConsulta: (ConsultaUi) -> Unit,
-    onAdicionarTensao: (maxima: Int, minima: Int, dataHora: String) -> Unit,
+    onAdicionarTensao: (utenteId: Long, maxima: Int, minima: Int) -> Unit,
     onPartilharTensao: (String) -> Unit,
-    onGuardarDefinicoes: (nomeUtente: String, telefoneSos: String, detecaoQuedas: Boolean) -> Unit,
+    onGuardarDefinicoes: (detecaoQuedas: Boolean) -> Unit,
     onTerminarSessao: () -> Unit,
-    initialTab: CuidadorTab = CuidadorTab.RESUMO
+    initialTab: CuidadorTab = CuidadorTab.HOME
 ) {
     var currentTab by remember { mutableStateOf(initialTab) }
+    var utenteSelecionadoId by remember(utentes) {
+        mutableStateOf(utentes.firstOrNull()?.id ?: 1L)
+    }
+    val utenteSelecionado = utentes.firstOrNull { it.id == utenteSelecionadoId } ?: utentes.firstOrNull()
+    val utenteAtivoId = utenteSelecionado?.id ?: 1L
+
+    // Estados dos ecrãs secundários (sem Bottom Bar)
+    var showDefinicoes by remember { mutableStateOf(false) }
+    var isEditingUtente by remember { mutableStateOf(false) }
+    var utenteEmEdicao by remember { mutableStateOf<UtenteUi?>(null) }
     var medicamentoEmVisualizacaoId by remember { mutableStateOf<Long?>(null) }
     var isEditingMedicamento by remember { mutableStateOf(false) }
     var medicamentoEmEdicao by remember { mutableStateOf<MedicamentoUi?>(null) }
+    var isEditingConsulta by remember { mutableStateOf(false) }
+    var consultaEmEdicao by remember { mutableStateOf<ConsultaUi?>(null) }
+    var isAddingTensao by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    // Ecrãs secundários (sem Bottom Bar)
+    if (showDefinicoes) {
+        CuidadorDefinicoesScreen(
+            definicoes = definicoes,
+            onVoltar = { showDefinicoes = false },
+            onCopiarCodigo = {
+                onCopiarCodigo()
+                scope.launch {
+                    snackbarHostState.showSnackbar("Código copiado: ${definicoes.codigoFormatado}")
+                }
+            },
+            onGuardarAlteracoes = { quedas ->
+                onGuardarDefinicoes(quedas)
+                showDefinicoes = false
+                scope.launch {
+                    snackbarHostState.showSnackbar("Definições guardadas.")
+                }
+            },
+            onTerminarSessao = onTerminarSessao
+        )
+        return
+    }
+
+    if (isEditingUtente) {
+        CuidadorEditUtenteScreen(
+            utenteExistente = utenteEmEdicao,
+            onVoltar = {
+                isEditingUtente = false
+                utenteEmEdicao = null
+            },
+            onTirarFoto = {
+                onTirarFoto()
+                scope.launch { snackbarHostState.showSnackbar("Câmara pronta a integrar.") }
+            },
+            onGuardar = { id, nome, idade, morada, telefone ->
+                onGuardarUtente(id, nome, idade, morada, telefone)
+                isEditingUtente = false
+                utenteEmEdicao = null
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (id == null) "Utente adicionado." else "Dados do utente atualizados."
+                    )
+                }
+            }
+        )
+        return
+    }
 
     if (isEditingMedicamento) {
         CuidadorEditMedicamentoScreen(
@@ -70,13 +141,19 @@ fun CuidadorMainScaffold(
                 medicamentoEmEdicao = null
             },
             onTirarFoto = {
-                onTirarFotoMedicamento()
-                scope.launch {
-                    snackbarHostState.showSnackbar("Câmara pronta a integrar.")
-                }
+                onTirarFoto()
+                scope.launch { snackbarHostState.showSnackbar("Câmara pronta a integrar.") }
             },
             onGuardar = { id, nome, dose, horarios, stockAtual, stockMinimo ->
-                onGuardarMedicamento(id, nome, dose, horarios, stockAtual, stockMinimo)
+                onGuardarMedicamento(
+                    id,
+                    medicamentoEmEdicao?.utenteId ?: utenteAtivoId,
+                    nome,
+                    dose,
+                    horarios,
+                    stockAtual,
+                    stockMinimo
+                )
                 isEditingMedicamento = false
                 medicamentoEmEdicao = null
                 scope.launch {
@@ -96,6 +173,10 @@ fun CuidadorMainScaffold(
         CuidadorVerMedicamentoScreen(
             medicamento = medicamentoParaVer,
             onVoltar = { medicamentoEmVisualizacaoId = null },
+            onTirarFoto = {
+                onTirarFoto()
+                scope.launch { snackbarHostState.showSnackbar("Câmara pronta a integrar.") }
+            },
             onEditar = {
                 medicamentoEmEdicao = medicamentoParaVer
                 isEditingMedicamento = true
@@ -107,6 +188,49 @@ fun CuidadorMainScaffold(
                     snackbarHostState.showSnackbar("${medicamentoParaVer.nome} removido.")
                 }
             }
+        )
+        return
+    }
+
+    if (isEditingConsulta) {
+        ConsultaFormScreen(
+            consultaExistente = consultaEmEdicao,
+            onVoltar = {
+                isEditingConsulta = false
+                consultaEmEdicao = null
+            },
+            onGuardar = { id, especialidade, data, hora, local ->
+                onGuardarConsulta(
+                    id,
+                    consultaEmEdicao?.utenteId ?: utenteAtivoId,
+                    especialidade,
+                    data,
+                    hora,
+                    local
+                )
+                isEditingConsulta = false
+                consultaEmEdicao = null
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (id == null) "Consulta de $especialidade adicionada." else "Consulta atualizada."
+                    )
+                }
+            }
+        )
+        return
+    }
+
+    if (isAddingTensao) {
+        UtenteTensaoScreen(
+            onVoltar = { isAddingTensao = false },
+            onGuardarTensao = { maxima, minima ->
+                onAdicionarTensao(utenteAtivoId, maxima, minima)
+                isAddingTensao = false
+                scope.launch {
+                    snackbarHostState.showSnackbar("Medição $maxima/$minima mmHg registada.")
+                }
+            },
+            mostrarSosBar = false
         )
         return
     }
@@ -127,10 +251,11 @@ fun CuidadorMainScaffold(
             .padding(innerPadding)
 
         when (currentTab) {
-            CuidadorTab.RESUMO -> {
+            CuidadorTab.HOME -> {
                 val resumoState = CuidadorResumoUiState(
-                    nomeUtente = definicoes.nomeUtente,
-                    codigoUtenteFormatado = definicoes.codigoFormatado,
+                    nomeCuidador = definicoes.nomeCuidador,
+                    totalUtentes = utentes.size,
+                    codigoCuidadorFormatado = definicoes.codigoFormatado,
                     tomasConcluidasHoje = medicamentos.count { it.tomadoHoje },
                     totalTomasHoje = medicamentos.size,
                     proximaToma = medicamentos.firstOrNull { !it.tomadoHoje },
@@ -148,6 +273,8 @@ fun CuidadorMainScaffold(
                             snackbarHostState.showSnackbar("Código copiado: ${definicoes.codigoFormatado}")
                         }
                     },
+                    onAbrirDefinicoes = { showDefinicoes = true },
+                    onNavigateToUtentes = { currentTab = CuidadorTab.UTENTES },
                     onNavigateToMedicacao = { currentTab = CuidadorTab.MEDICACAO },
                     onNavigateToConsultas = { currentTab = CuidadorTab.CONSULTAS },
                     onNavigateToTensao = { currentTab = CuidadorTab.TENSAO },
@@ -155,12 +282,42 @@ fun CuidadorMainScaffold(
                 )
             }
 
-            CuidadorTab.MEDICACAO -> {
-                CuidadorMedicamentosScreen(
-                    medicamentos = medicamentos,
-                    onVerMedicamento = { med ->
-                        medicamentoEmVisualizacaoId = med.id
+            CuidadorTab.UTENTES -> {
+                val utentesResumo = utentes.map { u ->
+                    UtenteResumoItem(
+                        utente = u,
+                        totalMedicamentos = medicamentos.count { it.utenteId == u.id },
+                        totalAvisos = alertas.count { it.utenteId == u.id }
+                    )
+                }
+                CuidadorUtentesScreen(
+                    utentes = utentesResumo,
+                    onAdicionarUtente = {
+                        utenteEmEdicao = null
+                        isEditingUtente = true
                     },
+                    onVerOuEditarUtente = { utente ->
+                        utenteEmEdicao = utente
+                        isEditingUtente = true
+                    },
+                    onApagarUtente = { utente ->
+                        onApagarUtente(utente)
+                        scope.launch {
+                            snackbarHostState.showSnackbar("${utente.nome} removido.")
+                        }
+                    },
+                    modifier = screenModifier
+                )
+            }
+
+            CuidadorTab.MEDICACAO -> {
+                val medsDoUtente = medicamentos.filter { it.utenteId == utenteAtivoId }
+                CuidadorMedicamentosScreen(
+                    utentes = utentes,
+                    utenteSelecionado = utenteSelecionado,
+                    onUtenteSelecionado = { utenteSelecionadoId = it.id },
+                    medicamentos = medsDoUtente,
+                    onVerMedicamento = { med -> medicamentoEmVisualizacaoId = med.id },
                     onAdicionarMedicamento = {
                         medicamentoEmEdicao = null
                         isEditingMedicamento = true
@@ -180,13 +337,19 @@ fun CuidadorMainScaffold(
             }
 
             CuidadorTab.CONSULTAS -> {
+                val consultasDoUtente = consultas.filter { it.utenteId == utenteAtivoId }
                 CuidadorConsultasScreen(
-                    consultas = consultas,
-                    onAdicionarConsulta = { especialidade, data, hora, local ->
-                        onAdicionarConsulta(especialidade, data, hora, local)
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Consulta de $especialidade adicionada.")
-                        }
+                    utentes = utentes,
+                    utenteSelecionado = utenteSelecionado,
+                    onUtenteSelecionado = { utenteSelecionadoId = it.id },
+                    consultas = consultasDoUtente,
+                    onAdicionarConsulta = {
+                        consultaEmEdicao = null
+                        isEditingConsulta = true
+                    },
+                    onEditarConsulta = { consulta ->
+                        consultaEmEdicao = consulta
+                        isEditingConsulta = true
                     },
                     onApagarConsulta = { consulta ->
                         onApagarConsulta(consulta)
@@ -199,35 +362,14 @@ fun CuidadorMainScaffold(
             }
 
             CuidadorTab.TENSAO -> {
+                val tensoesDoUtente = registosTensao.filter { it.utenteId == utenteAtivoId }
                 CuidadorTensaoScreen(
-                    registos = registosTensao,
-                    onAdicionarTensao = { maxima, minima, dataHora ->
-                        onAdicionarTensao(maxima, minima, dataHora)
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Medição $maxima/$minima mmHg registada.")
-                        }
-                    },
+                    utentes = utentes,
+                    utenteSelecionado = utenteSelecionado,
+                    onUtenteSelecionado = { utenteSelecionadoId = it.id },
+                    registos = tensoesDoUtente,
+                    onAbrirNovaTensao = { isAddingTensao = true },
                     onPartilharHistorico = onPartilharTensao,
-                    modifier = screenModifier
-                )
-            }
-
-            CuidadorTab.DEFINICOES -> {
-                CuidadorDefinicoesScreen(
-                    definicoes = definicoes,
-                    onCopiarCodigo = {
-                        onCopiarCodigo()
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Código copiado: ${definicoes.codigoFormatado}")
-                        }
-                    },
-                    onGuardarAlteracoes = { nome, tel, quedas ->
-                        onGuardarDefinicoes(nome, tel, quedas)
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Alterações guardadas com sucesso.")
-                        }
-                    },
-                    onTerminarSessao = onTerminarSessao,
                     modifier = screenModifier
                 )
             }
