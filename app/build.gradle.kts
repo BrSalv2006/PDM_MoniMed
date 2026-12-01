@@ -7,7 +7,11 @@ plugins {
 
 android {
     namespace = "pt.ubi.di.pdm.monimed"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "pt.ubi.di.pdm.monimed"
@@ -18,9 +22,9 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "SUPABASE_URL", "\"\"")
-        buildConfigField("String", "SUPABASE_ANON_KEY", "\"\"")
-        buildConfigField("String", "POWERSYNC_URL", "\"\"")
+        buildConfigField("String", "SUPABASE_URL", "\"https://pkzvlpynpzohvyhhhrqd.supabase.co\"")
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_LpbEA7lDJsX2_FqpGRXqxQ_XMhC_Abg\"")
+        buildConfigField("String", "POWERSYNC_URL", "\"https://powersync.brsalv2006.com\"")
     }
 
     buildTypes {

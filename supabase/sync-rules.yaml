@@ -1,0 +1,16 @@
+# PowerSync Sync Streams (edition: 3) para MoniMed
+# Corresponde a ~/powersync/sync-config.yaml no servidor.
+
+config:
+  edition: 3
+
+streams:
+  monimed_data:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM perfis_utilizador WHERE id = auth.user_id()
+      - SELECT * FROM utentes WHERE cuidador_id = auth.user_id() OR utente_auth_id = auth.user_id()
+      - SELECT medicamentos.* FROM medicamentos INNER JOIN utentes u ON medicamentos.utente_id = u.id WHERE u.cuidador_id = auth.user_id() OR u.utente_auth_id = auth.user_id()
+      - SELECT consultas.* FROM consultas INNER JOIN utentes u ON consultas.utente_id = u.id WHERE u.cuidador_id = auth.user_id() OR u.utente_auth_id = auth.user_id()
+      - SELECT registos_tensao.* FROM registos_tensao INNER JOIN utentes u ON registos_tensao.utente_id = u.id WHERE u.cuidador_id = auth.user_id() OR u.utente_auth_id = auth.user_id()
+      - SELECT alertas.* FROM alertas INNER JOIN utentes u ON alertas.utente_id = u.id WHERE u.cuidador_id = auth.user_id() OR u.utente_auth_id = auth.user_id()

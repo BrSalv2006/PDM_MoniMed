@@ -3,6 +3,7 @@ package pt.ubi.di.pdm.monimed.data.sync
 import android.content.Context
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import co.touchlab.kermit.Logger
 import com.powersync.ExperimentalPowerSyncAPI
 import com.powersync.PowerSyncDatabase
 import com.powersync.connector.supabase.SupabaseConnector
@@ -15,7 +16,6 @@ import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
-import co.touchlab.kermit.Logger
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.postgrest
@@ -30,18 +30,24 @@ import pt.ubi.di.pdm.monimed.data.local.MoniMedDatabase
 
 /**
  * Gere a ligação única Supabase + PowerSync + Room 3.
- * Configurar SUPABASE_URL, SUPABASE_ANON_KEY e POWERSYNC_URL em local.properties.
+ * Configurar SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY e POWERSYNC_URL em app/build.gradle.kts.
  */
 @OptIn(ExperimentalPowerSyncAPI::class)
 class MoniMedSyncManager(context: Context) {
 
     private val appContext = context.applicationContext
     private val schema = moniMedPowerSyncSchema()
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val isConfigured: Boolean
+        get() = BuildConfig.SUPABASE_URL.isNotBlank() &&
+            BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotBlank() &&
+            BuildConfig.POWERSYNC_URL.isNotBlank()
 
     val supabase: SupabaseClient by lazy {
         createSupabaseClient(
             supabaseUrl = BuildConfig.SUPABASE_URL,
-            supabaseKey = BuildConfig.SUPABASE_ANON_KEY
+            supabaseKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
         ) {
             install(Auth)
             install(Postgrest)
@@ -63,13 +69,13 @@ class MoniMedSyncManager(context: Context) {
     private var powerSyncDb: PowerSyncDatabase? = null
 
     suspend fun iniciarSincronizacao() {
-        check(BuildConfig.SUPABASE_URL.isNotBlank() && BuildConfig.POWERSYNC_URL.isNotBlank()) {
-            "Define SUPABASE_URL, SUPABASE_ANON_KEY e POWERSYNC_URL em local.properties"
+        check(isConfigured) {
+            "Define SUPABASE_URL, SUPABASE_ANON_KEY e POWERSYNC_URL em app/build.gradle.kts"
         }
 
         val ps = powerSyncDb ?: PowerSyncDatabase.opened(
             pool = RoomConnectionPool(db = roomDb, schema = schema),
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            scope = syncScope,
             schema = schema,
             identifier = "monimed.db",
             logger = Logger.withTag("MoniMedSync")
@@ -99,13 +105,13 @@ class MoniMedSyncManager(context: Context) {
     }
 
     /** Autentica o dispositivo do Utente anonimamente e associa-o ao código de 6 dígitos. */
-    suspend fun entrarUtenteComCodigo(codigoUtente: String): String {
+    suspend fun entrarUtenteComCodigo(codigo: String): String {
         if (supabase.auth.currentSessionOrNull() == null) {
             supabase.auth.signInAnonymously()
         }
         val utenteId = supabase.postgrest.rpc(
             function = "vincular_utente",
-            parameters = buildJsonObject { put("p_codigo", codigoUtente.trim()) }
+            parameters = buildJsonObject { put("p_codigo", codigo.trim()) }
         ).decodeAs<String>()
         iniciarSincronizacao()
         return utenteId
@@ -118,6 +124,7 @@ class MoniMedSyncManager(context: Context) {
 }
 
 private fun moniMedPowerSyncSchema(): Schema = Schema(
+    RawTable(name = "perfis_utilizador", schema = RawTableSchema()),
     RawTable(name = "utentes", schema = RawTableSchema()),
     RawTable(name = "medicamentos", schema = RawTableSchema()),
     RawTable(name = "consultas", schema = RawTableSchema()),

@@ -6,6 +6,7 @@ import androidx.room3.RoomDatabase
 
 @Database(
     entities = [
+        PerfilUtilizadorEntity::class,
         UtenteEntity::class,
         MedicamentoEntity::class,
         ConsultaEntity::class,
@@ -17,6 +18,7 @@ import androidx.room3.RoomDatabase
 )
 @ColumnTypeConverters(MoniMedConverters::class)
 abstract class MoniMedDatabase : RoomDatabase() {
+    abstract fun perfilUtilizadorDao(): PerfilUtilizadorDao
     abstract fun utenteDao(): UtenteDao
     abstract fun medicamentoDao(): MedicamentoDao
     abstract fun consultaDao(): ConsultaDao
