@@ -1,5 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="Base.Theme.Pdm_coletivo" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Base.Theme.MoniMed" parent="android:Theme.Material.Light.NoActionBar" />
 
-    <style name="Theme.Pdm_coletivo" parent="Base.Theme.Pdm_coletivo" />
+    <style name="Theme.MoniMed" parent="Base.Theme.MoniMed" />
 </resources>

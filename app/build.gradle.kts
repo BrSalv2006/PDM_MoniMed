@@ -1,21 +1,26 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
 
 android {
-    namespace = "pt.ubi.di.pdm.pdm_coletivo"
+    namespace = "pt.ubi.di.pdm.monimed"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "pt.ubi.di.pdm.pdm_coletivo"
+        applicationId = "pt.ubi.di.pdm.monimed"
         minSdk = 29
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "SUPABASE_URL", "\"\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"\"")
+        buildConfigField("String", "POWERSYNC_URL", "\"\"")
     }
 
     buildTypes {
@@ -28,12 +33,13 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_25
+        targetCompatibility = JavaVersion.VERSION_25
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -42,28 +48,26 @@ ksp {
 }
 
 dependencies {
-    // Compose BOM & Lifecycle
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    // AndroidX & Lifecycle
+    implementation(libs.bundles.androidx.core)
 
-    // UI Compose & Material 3
+    // Compose UI & Material 3
+    implementation(platform(libs.androidx.compose.bom))
     implementation(libs.bundles.compose)
 
-    // Room Database (preparado para persistência local futura)
-    implementation(libs.bundles.room)
-    ksp(libs.androidx.room.compiler)
+    // Room 3
+    implementation(libs.bundles.room3)
+    ksp(libs.androidx.room3.compiler)
+
+    // PowerSync & Supabase
+    implementation(libs.bundles.powersync)
+    implementation(platform(libs.supabase.bom))
+    implementation(libs.bundles.supabase)
 
     // Testes
-    testImplementation(libs.junit)
-    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.bundles.unit.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
-    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.bundles.android.test)
 
     // Debug
     debugImplementation(libs.bundles.compose.debug)
