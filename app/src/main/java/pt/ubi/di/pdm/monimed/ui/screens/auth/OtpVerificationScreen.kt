@@ -3,6 +3,7 @@ package pt.ubi.di.pdm.monimed.ui.screens.auth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +51,8 @@ import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.data.sync.formatPhoneForDisplay
 import pt.ubi.di.pdm.monimed.ui.components.AuthMessageBanners
 import pt.ubi.di.pdm.monimed.ui.components.digitsOnlyTransformation
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
+import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
 /**
@@ -80,8 +83,10 @@ fun OtpVerificationScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = moniMedSafeContentInsets,
         topBar = {
             TopAppBar(
+                windowInsets = moniMedTopBarInsets,
                 title = { Text(stringResource(R.string.otp_screen_title)) },
                 navigationIcon = {
                     IconButton(onClick = onChangePhone) {
@@ -98,6 +103,7 @@ fun OtpVerificationScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
                 .imePadding()
                 .padding(horizontal = 24.dp)
                 .verticalScroll(rememberScrollState()),
@@ -139,7 +145,13 @@ fun OtpVerificationScreen(
             OutlinedTextField(
                 state = otpState,
                 label = { Text(stringResource(R.string.otp_input_label)) },
-                placeholder = { Text(stringResource(R.string.otp_input_placeholder)) },
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.otp_input_placeholder),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
                 inputTransformation = digitsOnlyTransformation(maxLength = 6),
                 lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(

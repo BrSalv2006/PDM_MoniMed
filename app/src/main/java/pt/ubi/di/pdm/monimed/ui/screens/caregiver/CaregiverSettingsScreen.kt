@@ -57,6 +57,8 @@ import kotlinx.coroutines.launch
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.ui.components.FullScreenIntentWarningCard
 import pt.ubi.di.pdm.monimed.ui.components.SignOutConfirmDialog
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
+import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.CaregiverSettingsUi
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
@@ -122,9 +124,11 @@ fun CaregiverSettingsScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = moniMedSafeContentInsets,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
+                windowInsets = moniMedTopBarInsets,
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(
@@ -326,7 +330,9 @@ fun CaregiverSettingsScreen(
                 Text(
                     text = stringResource(R.string.settings_sign_out_button),
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 

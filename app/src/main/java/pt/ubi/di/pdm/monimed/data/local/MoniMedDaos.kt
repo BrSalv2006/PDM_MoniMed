@@ -10,6 +10,9 @@ interface UserProfileDao {
     @Query("SELECT * FROM user_profiles LIMIT 1")
     fun observeCurrentProfile(): Flow<UserProfileEntity?>
 
+    @Query("SELECT * FROM user_profiles WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): UserProfileEntity?
+
     @Upsert
     suspend fun upsert(profile: UserProfileEntity)
 
@@ -58,8 +61,14 @@ interface DoseDao {
     @Query("SELECT * FROM doses WHERE dose_date = :doseDate ORDER BY scheduled_time ASC")
     fun observeByDate(doseDate: String): Flow<List<DoseEntity>>
 
+    @Query("SELECT * FROM doses WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): DoseEntity?
+
     @Upsert
     suspend fun upsert(dose: DoseEntity)
+
+    @Upsert
+    suspend fun upsertAll(doses: List<DoseEntity>)
 
     @Query("DELETE FROM doses")
     suspend fun deleteAll()
@@ -88,8 +97,14 @@ interface BloodPressureDao {
     @Query("SELECT * FROM blood_pressure_records ORDER BY recorded_at DESC")
     fun observeAll(): Flow<List<BloodPressureEntity>>
 
+    @Query("SELECT * FROM blood_pressure_records WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): BloodPressureEntity?
+
     @Upsert
     suspend fun upsert(record: BloodPressureEntity)
+
+    @Query("DELETE FROM blood_pressure_records WHERE id = :id")
+    suspend fun deleteById(id: String)
 
     @Query("DELETE FROM blood_pressure_records")
     suspend fun deleteAll()
@@ -99,6 +114,9 @@ interface BloodPressureDao {
 interface AlertDao {
     @Query("SELECT * FROM alerts ORDER BY created_at DESC")
     fun observeAll(): Flow<List<AlertEntity>>
+
+    @Query("SELECT * FROM alerts WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): AlertEntity?
 
     @Upsert
     suspend fun upsert(alert: AlertEntity)

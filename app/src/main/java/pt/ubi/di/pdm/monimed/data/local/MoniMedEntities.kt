@@ -106,6 +106,8 @@ data class AlertEntity(
     val title: String,
     val description: String,
     @ColumnInfo(name = "time_label") val timeLabel: String,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
     val resolved: Boolean = false,
     @ColumnInfo(name = "created_at") val createdAt: String
 )

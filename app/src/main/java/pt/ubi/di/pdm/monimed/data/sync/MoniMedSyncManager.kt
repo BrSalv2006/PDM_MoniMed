@@ -23,6 +23,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.OTP
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
@@ -47,9 +48,11 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import pt.ubi.di.pdm.monimed.BuildConfig
+import pt.ubi.di.pdm.monimed.data.local.AlertEntity
 import pt.ubi.di.pdm.monimed.data.local.MoniMedDatabase
 import pt.ubi.di.pdm.monimed.data.local.PatientEntity
 import pt.ubi.di.pdm.monimed.data.local.UserProfileEntity
+import pt.ubi.di.pdm.monimed.data.repository.CaregiverPinRateLimitedException
 import kotlin.coroutines.resume
 
 @Serializable
@@ -82,6 +85,20 @@ private data class RemotePatientDto(
 )
 
 @Serializable
+private data class RemoteAlertInsertDto(
+    val id: String,
+    @SerialName("patient_id") val patientId: String,
+    val type: String,
+    val title: String,
+    val description: String,
+    @SerialName("time_label") val timeLabel: String,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val resolved: Boolean = false,
+    @SerialName("created_at") val createdAt: String
+)
+
+@Serializable
 private data class IdOnlyDto(val id: String)
 
 data class AuthenticatedUserSummary(
@@ -110,7 +127,9 @@ interface MoniMedBackend {
     suspend fun updateRemoteFcmToken(userId: String, token: String)
     suspend fun clearRemoteFcmToken(userId: String)
     suspend fun linkPatientWithCode(code: String): String
+    suspend fun verifyCaregiverCode(code: String): Boolean
     suspend fun fetchFcmTokenOrNull(): String?
+    suspend fun dispatchAlertImmediate(alert: AlertEntity)
     suspend fun hasPendingUploads(): Boolean
     suspend fun clearLocalDatabase()
     suspend fun signOut()
@@ -474,6 +493,25 @@ class MoniMedSyncManager(
         return patientId
     }
 
+    override suspend fun verifyCaregiverCode(code: String): Boolean {
+        if (!isConfigured || supabase.auth.currentSessionOrNull() == null) {
+            throw IllegalStateException("Sessão Supabase indisponível.")
+        }
+        return try {
+            supabase.postgrest.rpc(
+                function = "verify_caregiver_code",
+                parameters = buildJsonObject { put("p_code", code.trim()) }
+            ).decodeAs<Boolean>()
+        } catch (e: RestException) {
+            if (e.error == "P0429" ||
+                e.description?.contains("Demasiadas tentativas", ignoreCase = true) == true
+            ) {
+                throw CaregiverPinRateLimitedException()
+            }
+            throw e
+        }
+    }
+
     private suspend fun seedPatientWithoutCrudLocked(patient: PatientEntity) {
         syncMutex.withLock {
             val ps = ensureOpenPowerSyncLocked()
@@ -546,6 +584,32 @@ class MoniMedSyncManager(
         }
     }
 
+    override suspend fun dispatchAlertImmediate(alert: AlertEntity) {
+        if (!isConfigured || supabase.auth.currentSessionOrNull() == null) return
+        try {
+            withTimeoutOrNull(ALERT_DISPATCH_TIMEOUT_MS) {
+                supabase.postgrest["alerts"].upsert(
+                    RemoteAlertInsertDto(
+                        id = alert.id,
+                        patientId = alert.patientId,
+                        type = alert.type,
+                        title = alert.title,
+                        description = alert.description,
+                        timeLabel = alert.timeLabel,
+                        latitude = alert.latitude,
+                        longitude = alert.longitude,
+                        resolved = alert.resolved,
+                        createdAt = alert.createdAt
+                    )
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            syncLogger.w(e) { "Immediate alert cloud dispatch failed; queued for PowerSync upload" }
+        }
+    }
+
     override suspend fun hasPendingUploads(): Boolean {
         return syncMutex.withLock {
             val ps = ensureOpenPowerSyncLocked()
@@ -581,6 +645,7 @@ class MoniMedSyncManager(
         const val REMOTE_LOGOUT_TIMEOUT_MS = 1_500L
         const val FIRST_SYNC_WAIT_TIMEOUT_MS = 2_500L
         const val FCM_TOKEN_TIMEOUT_MS = 2_500L
+        const val ALERT_DISPATCH_TIMEOUT_MS = 8_000L
     }
 
     override fun close() {

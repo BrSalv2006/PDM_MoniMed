@@ -29,9 +29,11 @@ import pt.ubi.di.pdm.monimed.data.sync.MoniMedSyncManager
 import pt.ubi.di.pdm.monimed.ui.state.AlertType
 import pt.ubi.di.pdm.monimed.ui.state.AlertUi
 import pt.ubi.di.pdm.monimed.ui.state.AppointmentUi
+import pt.ubi.di.pdm.monimed.ui.state.BloodPressureStatus
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureUi
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
+import pt.ubi.di.pdm.monimed.ui.state.classifyBloodPressure
 import java.security.SecureRandom
 import java.time.Instant
 import java.time.LocalDate
@@ -43,6 +45,8 @@ import java.util.UUID
 internal class SessionMissingAfterSignInException : IllegalStateException()
 
 internal class AccountRoleMismatchException(val isAccountAutonomous: Boolean) : IllegalStateException()
+
+internal class CaregiverPinRateLimitedException : IllegalStateException()
 
 /**
  * Localized SOS text fields injected from Android string resources so [MoniMedRepository] remains JVM-testable.
@@ -129,6 +133,7 @@ interface MoniMedRepositoryContract {
         fallbackSosPhone: String? = null
     )
     suspend fun linkDependentPatient(code: String): String
+    suspend fun verifyCaregiverPin(code: String): Boolean
     suspend fun syncFcmTokenIfCaregiver(explicitToken: String? = null)
     suspend fun signOut()
     suspend fun saveSettings(fallDetectionEnabled: Boolean)
@@ -169,7 +174,20 @@ interface MoniMedRepositoryContract {
     )
     suspend fun deleteAppointment(id: String)
     suspend fun recordBloodPressure(patientId: String, systolic: Int, diastolic: Int)
-    suspend fun sendSosAlert(patientId: String, senderName: String)
+    suspend fun deleteBloodPressure(id: String)
+    suspend fun sendSosAlert(
+        patientId: String,
+        senderName: String,
+        latitude: Double? = null,
+        longitude: Double? = null
+    )
+    suspend fun sendMissedDoseAlert(
+        alertId: String,
+        patientId: String,
+        title: String,
+        description: String,
+        timeLabel: String
+    )
     suspend fun resolveAlert(alertId: String)
 }
 
@@ -182,16 +200,33 @@ class MoniMedRepository(
             description = senderName,
             timeLabel = timeNow
         )
-    }
+    },
+    private val formatBpCrisisAlert: (patientName: String, systolic: Int, diastolic: Int, timeNow: String) -> SosAlertText =
+        { patientName, systolic, diastolic, timeNow ->
+            SosAlertText(
+                title = "Crise hipertensiva ($systolic/$diastolic mmHg)",
+                description = "$patientName registou $systolic/$diastolic mmHg",
+                timeLabel = timeNow
+            )
+        }
 ) : MoniMedRepositoryContract {
 
     constructor(
         syncManager: MoniMedSyncManager,
-        formatSosAlert: (senderName: String, timeNow: String) -> SosAlertText
+        formatSosAlert: (senderName: String, timeNow: String) -> SosAlertText,
+        formatBpCrisisAlert: (patientName: String, systolic: Int, diastolic: Int, timeNow: String) -> SosAlertText =
+            { patientName, systolic, diastolic, timeNow ->
+                SosAlertText(
+                    title = "Crise hipertensiva ($systolic/$diastolic mmHg)",
+                    description = "$patientName registou $systolic/$diastolic mmHg",
+                    timeLabel = timeNow
+                )
+            }
     ) : this(
         localStore = MoniMedLocalStore(syncManager.roomDb),
         backend = syncManager,
-        formatSosAlert = formatSosAlert
+        formatSosAlert = formatSosAlert,
+        formatBpCrisisAlert = formatBpCrisisAlert
     )
 
     override val sessionStatus: Flow<SessionStatus> = backend.sessionStatus
@@ -333,6 +368,14 @@ class MoniMedRepository(
             localStore.clearAll()
         }
         return backend.linkPatientWithCode(code)
+    }
+
+    override suspend fun verifyCaregiverPin(code: String): Boolean {
+        val cleanCode = code.trim()
+        if (cleanCode.length != 6 || !cleanCode.all { it.isDigit() }) {
+            return false
+        }
+        return backend.verifyCaregiverCode(cleanCode)
     }
 
     override suspend fun syncFcmTokenIfCaregiver(explicitToken: String?) {
@@ -597,24 +640,78 @@ class MoniMedRepository(
                 recordedAt = Instant.now().toString()
             )
         )
+        if (classifyBloodPressure(systolic, diastolic) == BloodPressureStatus.GRADE_3_CRISIS) {
+            val isDependentRecorder = localStore.userProfile.observeCurrentProfile().first() == null
+            if (isDependentRecorder) {
+                val patientName = localStore.patient.getById(patientId)?.name?.ifBlank { null } ?: "Utente"
+                val timeNow = LocalDateTime.now().format(SOS_TIME_FORMATTER)
+                val formatted = formatBpCrisisAlert(patientName, systolic, diastolic, timeNow)
+                val alert = AlertEntity(
+                    id = UUID.randomUUID().toString(),
+                    patientId = patientId,
+                    type = AlertType.BP_CRISIS.name,
+                    title = formatted.title,
+                    description = formatted.description,
+                    timeLabel = formatted.timeLabel,
+                    resolved = false,
+                    createdAt = Instant.now().toString()
+                )
+                localStore.alert.upsert(alert)
+                backend.dispatchAlertImmediate(alert)
+            }
+        }
     }
 
-    override suspend fun sendSosAlert(patientId: String, senderName: String) {
+    override suspend fun deleteBloodPressure(id: String) {
+        if (id.isBlank()) return
+        localStore.bloodPressure.deleteById(id)
+    }
+
+    override suspend fun sendSosAlert(
+        patientId: String,
+        senderName: String,
+        latitude: Double?,
+        longitude: Double?
+    ) {
         if (patientId.isBlank()) return
         val timeNow = LocalDateTime.now().format(SOS_TIME_FORMATTER)
         val formatted = formatSosAlert(senderName, timeNow)
-        localStore.alert.upsert(
-            AlertEntity(
-                id = UUID.randomUUID().toString(),
-                patientId = patientId,
-                type = AlertType.SOS.name,
-                title = formatted.title,
-                description = formatted.description,
-                timeLabel = formatted.timeLabel,
-                resolved = false,
-                createdAt = Instant.now().toString()
-            )
+        val alert = AlertEntity(
+            id = UUID.randomUUID().toString(),
+            patientId = patientId,
+            type = AlertType.SOS.name,
+            title = formatted.title,
+            description = formatted.description,
+            timeLabel = formatted.timeLabel,
+            latitude = latitude,
+            longitude = longitude,
+            resolved = false,
+            createdAt = Instant.now().toString()
         )
+        localStore.alert.upsert(alert)
+        backend.dispatchAlertImmediate(alert)
+    }
+
+    override suspend fun sendMissedDoseAlert(
+        alertId: String,
+        patientId: String,
+        title: String,
+        description: String,
+        timeLabel: String
+    ) {
+        if (patientId.isBlank() || alertId.isBlank()) return
+        val alert = AlertEntity(
+            id = alertId,
+            patientId = patientId,
+            type = AlertType.MISSED_DOSE.name,
+            title = title,
+            description = description,
+            timeLabel = timeLabel,
+            resolved = false,
+            createdAt = Instant.now().toString()
+        )
+        localStore.alert.upsert(alert)
+        backend.dispatchAlertImmediate(alert)
     }
 
     override suspend fun resolveAlert(alertId: String) {
@@ -750,5 +847,7 @@ internal fun AlertEntity.toUi(): AlertUi = AlertUi(
     title = title,
     description = description,
     timeLabel = timeLabel,
+    latitude = latitude,
+    longitude = longitude,
     resolved = resolved
 )

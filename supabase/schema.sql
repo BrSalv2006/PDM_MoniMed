@@ -86,10 +86,12 @@ create table if not exists public.blood_pressure_records (
 create table if not exists public.alerts (
   id uuid primary key default gen_random_uuid(),
   patient_id uuid not null references public.patients(id) on delete cascade,
-  type text not null check (type in ('LOW_STOCK', 'MISSED_DOSE', 'SOS')),
+  type text not null check (type in ('LOW_STOCK', 'MISSED_DOSE', 'SOS', 'BP_CRISIS')),
   title text not null,
   description text not null,
   time_label text not null,
+  latitude double precision,
+  longitude double precision,
   resolved boolean not null default false,
   created_at timestamptz not null default now()
 );
@@ -361,7 +363,7 @@ create policy "Insert alerts"
           (p.caregiver_id = (select auth.uid())
            and coalesce(((select auth.jwt())->>'is_anonymous')::boolean, false) = false)
           or (p.patient_auth_id = (select auth.uid())
-              and type = 'SOS'
+              and type in ('SOS', 'MISSED_DOSE', 'BP_CRISIS')
               and resolved = false)
         )
     )
@@ -474,7 +476,7 @@ revoke all on function public.notify_sos_alert() from public, anon, authenticate
 create trigger trg_notify_sos_alert
   after insert on public.alerts
   for each row
-  when (new.type = 'SOS')
+  when (new.type in ('SOS', 'MISSED_DOSE', 'BP_CRISIS'))
   execute function public.notify_sos_alert();
 
 -- 4. RPC FOR DEPENDENT PATIENT 6-DIGIT CODE LINKING
@@ -530,17 +532,6 @@ begin
      where p.patient_code = v_code
        and (p.patient_auth_id is null or p.patient_auth_id = v_uid)
      limit 1;
-
-    if v_patient_id is null then
-      select p.id into v_patient_id
-        from public.patients p
-        join public.user_profiles u on u.id = p.caregiver_id
-       where u.caregiver_code = v_code
-         and (p.patient_auth_id is null or p.patient_auth_id = v_uid)
-       order by (p.patient_auth_id = v_uid) desc,
-                p.created_at asc
-       limit 1;
-    end if;
   end if;
 
   if v_patient_id is null then
@@ -645,6 +636,72 @@ $$;
 
 revoke all on function public.unlink_patient() from public, anon;
 grant execute on function public.unlink_patient() to authenticated;
+
+create or replace function public.verify_caregiver_code(p_code text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_code text := trim(coalesce(p_code, ''));
+  v_user_blocked_until timestamptz;
+  v_matched boolean := false;
+begin
+  if v_uid is null then
+    raise exception 'Sessão Supabase necessária.';
+  end if;
+
+  select blocked_until into v_user_blocked_until
+    from public.link_attempts
+   where user_id = v_uid;
+
+  if v_user_blocked_until is not null and v_user_blocked_until > now() then
+    raise exception 'Demasiadas tentativas. Tente novamente mais tarde.' using errcode = 'P0429';
+  end if;
+
+  if v_code ~ '^\d{6}$' then
+    select exists (
+      select 1
+        from public.patients p
+        join public.user_profiles u on u.id = p.caregiver_id
+       where p.patient_auth_id = v_uid
+         and u.caregiver_code = v_code
+    ) into v_matched;
+  end if;
+
+  if v_matched then
+    update public.link_attempts
+       set failures = 0,
+           blocked_until = null
+     where user_id = v_uid;
+    return true;
+  end if;
+
+  insert into public.link_attempts(user_id, failures, blocked_until)
+  values (v_uid, 1, null)
+  on conflict (user_id) do update
+    set failures = case
+          when public.link_attempts.blocked_until is not null
+           and public.link_attempts.blocked_until <= now() then 1
+          else public.link_attempts.failures + 1
+        end,
+        blocked_until = case
+          when (case
+                  when public.link_attempts.blocked_until is not null
+                   and public.link_attempts.blocked_until <= now() then 1
+                  else public.link_attempts.failures + 1
+                end) >= 5 then now() + interval '15 minutes'
+          else null
+        end;
+
+  return false;
+end;
+$$;
+
+revoke all on function public.verify_caregiver_code(text) from public, anon;
+grant execute on function public.verify_caregiver_code(text) to authenticated;
 
 revoke all on table public.link_attempts, public.link_code_attempts from public, anon, authenticated;
 revoke all on all tables in schema public from public, anon;

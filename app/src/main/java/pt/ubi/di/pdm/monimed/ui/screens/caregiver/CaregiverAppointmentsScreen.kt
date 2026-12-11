@@ -33,6 +33,7 @@ import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.ui.components.AppointmentCard
 import pt.ubi.di.pdm.monimed.ui.components.PatientDropdownSelector
 import pt.ubi.di.pdm.monimed.ui.components.ScreenHeader
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.AppointmentUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
@@ -63,6 +64,7 @@ fun CaregiverAppointmentsScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = moniMedSafeContentInsets,
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { onAddAppointment(selectedPatient?.id) },

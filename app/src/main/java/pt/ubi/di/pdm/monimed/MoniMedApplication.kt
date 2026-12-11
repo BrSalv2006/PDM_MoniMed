@@ -19,6 +19,18 @@ class MoniMedApplication : Application() {
                     description = getString(R.string.sos_default_description, senderName),
                     timeLabel = getString(R.string.sos_time_today, timeNow)
                 )
+            },
+            formatBpCrisisAlert = { patientName, systolic, diastolic, timeNow ->
+                SosAlertText(
+                    title = getString(R.string.bp_crisis_alert_title, systolic, diastolic),
+                    description = getString(
+                        R.string.bp_crisis_alert_description,
+                        patientName,
+                        systolic,
+                        diastolic
+                    ),
+                    timeLabel = getString(R.string.sos_time_today, timeNow)
+                )
             }
         )
     }

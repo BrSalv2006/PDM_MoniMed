@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import pt.ubi.di.pdm.monimed.MainActivity
 import pt.ubi.di.pdm.monimed.MoniMedApplication
 import pt.ubi.di.pdm.monimed.R
 
@@ -48,8 +49,29 @@ class MoniMedMessagingService @JvmOverloads constructor(
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
-        if (message.data["type"] != "SOS") return
+        when (message.data["type"]) {
+            "SOS" -> handleSosPush(message)
+            "MISSED_DOSE" -> handleAlertPush(
+                message = message,
+                channelId = CHANNEL_ID_MISSED_DOSE,
+                channelName = getString(R.string.missed_dose_channel_name),
+                channelDescription = getString(R.string.missed_dose_channel_description),
+                fallbackTitle = getString(R.string.missed_dose_alert_title, ""),
+                isUrgent = false
+            )
+            "BP_CRISIS" -> handleAlertPush(
+                message = message,
+                channelId = SosNotificationDefaults.CHANNEL_ID_BP_CRISIS,
+                channelName = getString(R.string.bp_crisis_channel_name),
+                channelDescription = getString(R.string.bp_crisis_channel_description),
+                fallbackTitle = getString(R.string.bp_crisis_dialog_title),
+                isUrgent = true
+            )
+            else -> return
+        }
+    }
 
+    private fun handleSosPush(message: RemoteMessage) {
         val patientName = message.data["patient_name"]?.takeIf { it.isNotBlank() }
             ?: getString(R.string.label_patient_default)
         val title = message.data["title"]?.takeIf { it.isNotBlank() }
@@ -60,6 +82,8 @@ class MoniMedMessagingService @JvmOverloads constructor(
             ?: getString(R.string.sos_default_time_now)
         val alertId = message.data["alert_id"]?.takeIf { it.isNotBlank() }
             ?: System.currentTimeMillis().toString()
+        val latitude = message.data["latitude"]?.toDoubleOrNull()
+        val longitude = message.data["longitude"]?.toDoubleOrNull()
         val notificationId = alertId.hashCode()
 
         val manager = getSystemService(NotificationManager::class.java) ?: return
@@ -77,6 +101,10 @@ class MoniMedMessagingService @JvmOverloads constructor(
             putExtra(SosAlertActivity.EXTRA_DESCRIPTION, description)
             putExtra(SosAlertActivity.EXTRA_TIME_LABEL, timeLabel)
             putExtra(SosAlertActivity.EXTRA_NOTIFICATION_ID, notificationId)
+            if (latitude != null && longitude != null) {
+                putExtra(SosAlertActivity.EXTRA_LATITUDE, latitude)
+                putExtra(SosAlertActivity.EXTRA_LONGITUDE, longitude)
+            }
         }
         val fullScreenPendingIntent = PendingIntent.getActivity(
             this,
@@ -105,6 +133,59 @@ class MoniMedMessagingService @JvmOverloads constructor(
         manager.notify(notificationId, notification)
     }
 
+    private fun handleAlertPush(
+        message: RemoteMessage,
+        channelId: String,
+        channelName: String,
+        channelDescription: String,
+        fallbackTitle: String,
+        isUrgent: Boolean
+    ) {
+        val patientName = message.data["patient_name"]?.takeIf { it.isNotBlank() }
+            ?: getString(R.string.label_patient_default)
+        val title = message.data["title"]?.takeIf { it.isNotBlank() } ?: fallbackTitle
+        val description = message.data["description"]?.takeIf { it.isNotBlank() } ?: patientName
+        val alertId = message.data["alert_id"]?.takeIf { it.isNotBlank() }
+            ?: System.currentTimeMillis().toString()
+        val notificationId = alertId.hashCode()
+
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        SosNotificationDefaults.ensureHighPriorityChannel(
+            manager = manager,
+            channelId = channelId,
+            channelName = channelName,
+            channelDescription = channelDescription
+        )
+
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            notificationId,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(R.drawable.ic_sos_notification)
+            .setColor(ContextCompat.getColor(this, R.color.sos_red))
+            .setContentTitle(title)
+            .setContentText(description)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(description))
+            .setPriority(if (isUrgent) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(openAppIntent)
+
+        if (isUrgent) {
+            builder.setCategory(NotificationCompat.CATEGORY_ALARM)
+        }
+
+        manager.notify(notificationId, builder.build())
+    }
+
     override fun onDestroy() {
         serviceScope.cancel()
         super.onDestroy()
@@ -113,5 +194,6 @@ class MoniMedMessagingService @JvmOverloads constructor(
     companion object {
         private const val TAG = "MoniMedMessaging"
         const val CHANNEL_ID_SOS = "monimed_sos"
+        const val CHANNEL_ID_MISSED_DOSE = "monimed_missed_dose"
     }
 }

@@ -103,6 +103,8 @@ class FallAlertActivity : ComponentActivity() {
                             patientName = current.patientName,
                             isAutonomous = current.isAutonomous,
                             sosPhone = current.sosPhone,
+                            latitude = current.latitude,
+                            longitude = current.longitude,
                             onSendNow = {},
                             onCancel = {},
                             onBackHome = {

@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.ui.components.AppointmentCard
 import pt.ubi.di.pdm.monimed.ui.components.SosEmergencyBottomBar
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
+import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.AppointmentUi
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
@@ -52,8 +54,10 @@ fun AutonomousAppointmentsScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = moniMedSafeContentInsets,
         topBar = {
             TopAppBar(
+                windowInsets = moniMedTopBarInsets,
                 title = { Text(stringResource(R.string.patient_my_appointments_title), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {

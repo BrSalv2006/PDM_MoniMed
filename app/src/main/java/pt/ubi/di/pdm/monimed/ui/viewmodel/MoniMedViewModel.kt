@@ -10,6 +10,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import co.touchlab.kermit.Logger
 import io.github.jan.supabase.auth.status.SessionStatus
+import io.github.jan.supabase.exceptions.HttpRequestException
+import io.github.jan.supabase.exceptions.RestException
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -27,6 +30,7 @@ import kotlinx.coroutines.launch
 import pt.ubi.di.pdm.monimed.MoniMedApplication
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.data.repository.AccountRoleMismatchException
+import pt.ubi.di.pdm.monimed.data.repository.CaregiverPinRateLimitedException
 import pt.ubi.di.pdm.monimed.data.repository.MoniMedRepositoryContract
 import pt.ubi.di.pdm.monimed.data.repository.suspendRunCatching
 import pt.ubi.di.pdm.monimed.data.repository.toUi
@@ -470,6 +474,32 @@ class MoniMedViewModel(
     suspend fun hasPendingUploads(): Boolean =
         repository.hasPendingUploads()
 
+    suspend fun verifyCaregiverPin(code: String): CaregiverUnlockResult {
+        val cleanCode = code.trim()
+        if (cleanCode.length != 6 || !cleanCode.all { it.isDigit() }) {
+            return CaregiverUnlockResult.InvalidCode
+        }
+        return suspendRunCatching {
+            repository.verifyCaregiverPin(cleanCode)
+        }.fold(
+            onSuccess = { valid ->
+                if (valid) CaregiverUnlockResult.Valid else CaregiverUnlockResult.InvalidCode
+            },
+            onFailure = { error ->
+                when {
+                    error is CaregiverPinRateLimitedException ||
+                        (error is RestException && (
+                            error.error == "P0429" ||
+                                error.description?.contains("Demasiadas tentativas", ignoreCase = true) == true
+                            )) -> CaregiverUnlockResult.RateLimited
+                    error is HttpRequestException || error is IOException || error is IllegalStateException ->
+                        CaregiverUnlockResult.NetworkError
+                    else -> CaregiverUnlockResult.InvalidCode
+                }
+            }
+        )
+    }
+
     fun updateAutonomousSosPhone(sosPhone: String) {
         launchSafely {
             repository.updateAutonomousSosPhone(sosPhone)
@@ -589,9 +619,20 @@ class MoniMedViewModel(
         }
     }
 
-    fun sendSosAlert(patientId: String, senderName: String) {
+    fun deleteBloodPressure(id: String) {
         launchSafely {
-            repository.sendSosAlert(patientId, senderName)
+            repository.deleteBloodPressure(id)
+        }
+    }
+
+    fun sendSosAlert(
+        patientId: String,
+        senderName: String,
+        latitude: Double? = null,
+        longitude: Double? = null
+    ) {
+        launchSafely {
+            repository.sendSosAlert(patientId, senderName, latitude, longitude)
         }
     }
 
@@ -627,6 +668,13 @@ class MoniMedViewModel(
             }
         }
     }
+}
+
+sealed interface CaregiverUnlockResult {
+    data object Valid : CaregiverUnlockResult
+    data object InvalidCode : CaregiverUnlockResult
+    data object RateLimited : CaregiverUnlockResult
+    data object NetworkError : CaregiverUnlockResult
 }
 
 private data class SessionSyncTrigger(

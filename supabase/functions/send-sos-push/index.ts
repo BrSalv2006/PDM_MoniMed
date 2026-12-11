@@ -9,6 +9,8 @@ interface AlertRecord {
   title: string;
   description: string;
   time_label: string;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 interface WebhookPayload {
@@ -88,11 +90,13 @@ Deno.serve(async (req: Request) => {
   if (
     payload.type !== 'INSERT' ||
     payload.table !== 'alerts' ||
-    payload.record?.type !== 'SOS' ||
+    (payload.record?.type !== 'SOS' &&
+      payload.record?.type !== 'MISSED_DOSE' &&
+      payload.record?.type !== 'BP_CRISIS') ||
     typeof payload.record?.id !== 'string' ||
     typeof payload.record?.patient_id !== 'string'
   ) {
-    return jsonResponse({ skipped: true, reason: 'Non-SOS event' });
+    return jsonResponse({ skipped: true, reason: 'Non-push alert event' });
   }
 
   let serviceAccount: ServiceAccount;
@@ -109,14 +113,14 @@ Deno.serve(async (req: Request) => {
 
   const { data: verifiedAlert, error: alertError } = await supabase
     .from('alerts')
-    .select('id, patient_id, type')
+    .select('id, patient_id, type, latitude, longitude')
     .eq('id', payload.record.id)
     .eq('patient_id', payload.record.patient_id)
-    .eq('type', 'SOS')
+    .in('type', ['SOS', 'MISSED_DOSE', 'BP_CRISIS'])
     .single();
 
   if (alertError || !verifiedAlert) {
-    return jsonResponse({ skipped: true, reason: 'Unverified SOS alert record' });
+    return jsonResponse({ skipped: true, reason: 'Unverified alert record' });
   }
 
   const { data: patient, error: patientError } = await supabase
@@ -161,13 +165,19 @@ Deno.serve(async (req: Request) => {
             ttl: '60s',
           },
           data: {
-            type: 'SOS',
+            type: verifiedAlert.type,
             alert_id: payload.record.id,
             patient_id: patient.id,
             patient_name: patient.name,
             title: payload.record.title,
             description: payload.record.description,
             time_label: payload.record.time_label,
+            ...(verifiedAlert.latitude != null && verifiedAlert.longitude != null
+              ? {
+                  latitude: String(verifiedAlert.latitude),
+                  longitude: String(verifiedAlert.longitude),
+                }
+              : {}),
           },
         },
       }),

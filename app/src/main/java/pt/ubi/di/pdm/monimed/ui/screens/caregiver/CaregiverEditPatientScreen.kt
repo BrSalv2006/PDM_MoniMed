@@ -3,6 +3,7 @@ package pt.ubi.di.pdm.monimed.ui.screens.caregiver
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +44,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.ui.components.digitsOnlyTransformation
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
+import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
@@ -86,6 +89,7 @@ fun CaregiverEditPatientScreen(
         Scaffold(
             modifier = modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = moniMedSafeContentInsets,
             topBar = {
                 TopAppBar(
                     title = {
@@ -95,6 +99,7 @@ fun CaregiverEditPatientScreen(
                             )
                         )
                     },
+                    windowInsets = moniMedTopBarInsets,
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack) {
                             Icon(
@@ -110,6 +115,7 @@ fun CaregiverEditPatientScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
                     .imePadding()
                     .padding(horizontal = 20.dp)
                     .verticalScroll(rememberScrollState()),

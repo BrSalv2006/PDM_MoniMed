@@ -7,13 +7,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Settings
@@ -37,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -48,9 +52,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.notifications.formatCoordinates
+import pt.ubi.di.pdm.monimed.notifications.openMapLocation
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.components.statusColor
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.AlertType
@@ -89,7 +97,7 @@ fun CaregiverDashboardScreen(
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
     ) {
-        // Hero Header
+        // Hero Header (background stretches edge-to-edge; inner content clears status bars and landscape cutouts)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -97,10 +105,14 @@ fun CaregiverDashboardScreen(
                     brush = heroBrush,
                     shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
                 )
-                .statusBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 20.dp)
         ) {
-            Column {
+            Column(
+                modifier = Modifier
+                    .windowInsetsPadding(
+                        moniMedSafeContentInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                    )
+                    .padding(horizontal = 20.dp, vertical = 20.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -144,7 +156,11 @@ fun CaregiverDashboardScreen(
         }
 
         Column(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+            modifier = Modifier
+                .windowInsetsPadding(
+                    moniMedSafeContentInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                )
+                .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // Medication Adherence Card
@@ -152,6 +168,8 @@ fun CaregiverDashboardScreen(
                 dosesCompleted = uiState.dosesCompletedToday,
                 totalDoses = uiState.totalDosesToday,
                 nextDoseName = uiState.nextDoseMedication?.name,
+                nextDoseSlot = uiState.nextDoseSlot,
+                nextDosePatientName = uiState.nextDosePatientName,
                 lowStockCount = uiState.lowStockMedicationCount,
                 onManageMedications = onOpenMedications
             )
@@ -202,12 +220,14 @@ fun CaregiverDashboardScreen(
 
             BloodPressureMonitorCard(
                 latestRecord = uiState.latestBloodPressure,
+                latestPatientName = uiState.latestBloodPressurePatientName,
                 recentRecords = uiState.recentBloodPressures,
                 onClick = onOpenBloodPressure
             )
 
             NextAppointmentTicketCard(
                 appointment = uiState.nextAppointment,
+                patientName = uiState.nextAppointmentPatientName,
                 onClick = onOpenAppointments
             )
 
@@ -221,6 +241,8 @@ private fun MedicationAdherenceCard(
     dosesCompleted: Int,
     totalDoses: Int,
     nextDoseName: String?,
+    nextDoseSlot: String?,
+    nextDosePatientName: String?,
     lowStockCount: Int,
     onManageMedications: () -> Unit
 ) {
@@ -278,10 +300,24 @@ private fun MedicationAdherenceCard(
                         modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = if (nextDoseName != null) {
-                            stringResource(R.string.dashboard_next_med, nextDoseName)
-                        } else {
-                            stringResource(R.string.dashboard_doses_up_to_date)
+                        text = when {
+                            nextDoseName != null && !nextDoseSlot.isNullOrBlank() && !nextDosePatientName.isNullOrBlank() ->
+                                stringResource(
+                                    R.string.dashboard_next_med_with_patient,
+                                    nextDoseName,
+                                    nextDoseSlot,
+                                    nextDosePatientName
+                                )
+                            nextDoseName != null && !nextDosePatientName.isNullOrBlank() ->
+                                stringResource(
+                                    R.string.dashboard_next_med_with_patient_no_slot,
+                                    nextDoseName,
+                                    nextDosePatientName
+                                )
+                            nextDoseName != null ->
+                                stringResource(R.string.dashboard_next_med, nextDoseName)
+                            else ->
+                                stringResource(R.string.dashboard_doses_up_to_date)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -315,7 +351,11 @@ private fun MedicationAdherenceCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.dashboard_manage_meds))
+                    Text(
+                        text = stringResource(R.string.dashboard_manage_meds),
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
@@ -356,9 +396,11 @@ private fun DashboardAlertCard(
     alert: AlertUi,
     onResolve: () -> Unit
 ) {
+    val context = LocalContext.current
     val statusColors = LocalMoniMedStatusColors.current
     val accentColor = when (alert.type) {
-        AlertType.SOS -> statusColors.sos
+        AlertType.SOS,
+        AlertType.BP_CRISIS -> statusColors.sos
         AlertType.LOW_STOCK -> statusColors.warning
         AlertType.MISSED_DOSE -> MaterialTheme.colorScheme.primary
     }
@@ -368,51 +410,96 @@ private fun DashboardAlertCard(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = accentColor.copy(alpha = 0.14f),
-                modifier = Modifier.size(44.dp)
-            ) {
-                Icon(
-                    imageVector = if (alert.type == AlertType.SOS) {
-                        Icons.Default.Warning
-                    } else {
-                        Icons.Default.NotificationsActive
-                    },
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.padding(10.dp)
-                )
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = accentColor.copy(alpha = 0.14f),
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Icon(
+                        imageVector = if (alert.type == AlertType.SOS || alert.type == AlertType.BP_CRISIS) {
+                            Icons.Default.Warning
+                        } else {
+                            Icons.Default.NotificationsActive
+                        },
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics(mergeDescendants = true) {}
+                ) {
+                    Text(
+                        text = alert.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = alert.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = alert.timeLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (alert.latitude != null && alert.longitude != null) {
+                        Text(
+                            text = stringResource(
+                                R.string.sos_coordinates_label,
+                                formatCoordinates(alert.latitude, alert.longitude)
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = accentColor,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                if (!alert.resolved) {
+                    TextButton(onClick = onResolve) {
+                        Text(
+                            text = stringResource(R.string.dashboard_resolve_alert_button),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics(mergeDescendants = true) {}
-            ) {
-                Text(
-                    text = alert.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = alert.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = alert.timeLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (!alert.resolved) {
-                TextButton(onClick = onResolve) {
-                    Text(stringResource(R.string.dashboard_resolve_alert_button))
+
+            if (alert.latitude != null && alert.longitude != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = {
+                            openMapLocation(
+                                context = context,
+                                latitude = alert.latitude,
+                                longitude = alert.longitude,
+                                label = alert.title
+                            )
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.dashboard_open_map_button),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }
@@ -422,6 +509,7 @@ private fun DashboardAlertCard(
 @Composable
 private fun BloodPressureMonitorCard(
     latestRecord: BloodPressureUi?,
+    latestPatientName: String?,
     recentRecords: List<BloodPressureUi>,
     onClick: () -> Unit
 ) {
@@ -443,9 +531,18 @@ private fun BloodPressureMonitorCard(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.dashboard_last_bp_title),
+                        text = if (!latestPatientName.isNullOrBlank()) {
+                            stringResource(
+                                R.string.dashboard_last_bp_title_with_patient,
+                                latestPatientName
+                            )
+                        } else {
+                            stringResource(R.string.dashboard_last_bp_title)
+                        },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = if (latestRecord != null) {
@@ -494,6 +591,7 @@ private fun BloodPressureMonitorCard(
 @Composable
 private fun NextAppointmentTicketCard(
     appointment: AppointmentUi?,
+    patientName: String?,
     onClick: () -> Unit
 ) {
     Card(
@@ -541,7 +639,15 @@ private fun NextAppointmentTicketCard(
                 )
                 if (appointment != null) {
                     Text(
-                        text = appointment.location,
+                        text = if (!patientName.isNullOrBlank()) {
+                            stringResource(
+                                R.string.dashboard_appointment_patient_location,
+                                patientName,
+                                appointment.location
+                            )
+                        } else {
+                            appointment.location
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

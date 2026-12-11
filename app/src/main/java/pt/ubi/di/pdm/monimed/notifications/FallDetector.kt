@@ -9,14 +9,14 @@ import kotlin.math.sqrt
  * tolerant of minor body settling before cancelling only on sustained motion.
  */
 class FallDetector(
-    private val freeFallThresholdMs2: Float = 6.2f,
-    private val impactThresholdMs2: Float = 19.5f,
-    private val directImpactThresholdMs2: Float = 24.5f,
-    private val freeFallWindowMs: Long = 850L,
-    private val settleDurationMs: Long = 500L,
-    private val stillnessDurationMs: Long = 1_300L,
-    private val stillnessToleranceMs2: Float = 3.5f,
-    private val maxActiveMotionSamples: Int = 3,
+    private val freeFallThresholdMs2: Float = 4.9f,
+    private val impactThresholdMs2: Float = 22.5f,
+    private val directImpactThresholdMs2: Float = 30.0f,
+    private val freeFallWindowMs: Long = 700L,
+    private val settleDurationMs: Long = 550L,
+    private val stillnessDurationMs: Long = 1_800L,
+    private val stillnessToleranceMs2: Float = 2.8f,
+    private val maxActiveMotionSamples: Int = 2,
     private val cooldownMs: Long = 30_000L
 ) {
     private enum class Phase {

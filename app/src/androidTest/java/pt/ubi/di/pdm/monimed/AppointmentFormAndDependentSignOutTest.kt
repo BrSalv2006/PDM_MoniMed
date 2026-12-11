@@ -17,13 +17,19 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
+import pt.ubi.di.pdm.monimed.ui.screens.caregiver.CaregiverDashboardScreen
 import pt.ubi.di.pdm.monimed.ui.screens.caregiver.CaregiverPatientsScreen
 import pt.ubi.di.pdm.monimed.ui.screens.common.AppointmentFormScreen
 import pt.ubi.di.pdm.monimed.ui.screens.patient.PatientHomeScreen
 import pt.ubi.di.pdm.monimed.ui.screens.patient.PatientMedicationsScreen
+import pt.ubi.di.pdm.monimed.ui.state.AlertType
+import pt.ubi.di.pdm.monimed.ui.state.AlertUi
+import pt.ubi.di.pdm.monimed.ui.state.CaregiverDashboardUiState
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientSummaryUi
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
+import pt.ubi.di.pdm.monimed.ui.viewmodel.CaregiverUnlockResult
+import java.time.LocalTime
 
 @RunWith(AndroidJUnit4::class)
 class AppointmentFormAndDependentSignOutTest {
@@ -92,7 +98,6 @@ class AppointmentFormAndDependentSignOutTest {
                 PatientHomeScreen(
                     patientName = patientName,
                     isAutonomous = false,
-                    dependentPairingCode = "482910",
                     medications = emptyList(),
                     nextAppointment = null,
                     latestBloodPressure = null,
@@ -101,6 +106,9 @@ class AppointmentFormAndDependentSignOutTest {
                     onOpenBloodPressure = {},
                     onOpenAppointments = {},
                     onOpenSos = {},
+                    onVerifyCaregiverPin = { code ->
+                        if (code == "482910") CaregiverUnlockResult.Valid else CaregiverUnlockResult.InvalidCode
+                    },
                     onSignOut = { signedOut = true }
                 )
             }
@@ -197,5 +205,94 @@ class AppointmentFormAndDependentSignOutTest {
             .performClick()
 
         assertEquals("08:00", clickedSlot)
+    }
+
+    @Test
+    fun patientHome_hidesFutureMedicationOutsideDueWindow() {
+        val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val eveningMed = MedicationUi(
+            id = "med-evening",
+            patientId = "pat-1",
+            name = "Sinvastatina",
+            dosage = "20mg",
+            schedules = listOf("20:00"),
+            currentStock = 10,
+            minimumStock = 2
+        )
+        composeRule.setContent {
+            MoniMedTheme {
+                PatientHomeScreen(
+                    patientName = "D. Maria",
+                    isAutonomous = false,
+                    medications = listOf(eveningMed),
+                    nextAppointment = null,
+                    latestBloodPressure = null,
+                    onOpenMedications = {},
+                    onMarkNextDoseGroup = { _, _ -> },
+                    onOpenBloodPressure = {},
+                    onOpenAppointments = {},
+                    onOpenSos = {},
+                    currentTimeOverride = LocalTime.of(10, 0)
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(res.getString(R.string.patient_no_meds_due_now_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(res.getString(R.string.patient_confirm_dose_now))
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun caregiverDashboard_displaysOpenMapButtonForSosWithCoordinates() {
+        val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val sosAlert = AlertUi(
+            id = "sos-1",
+            patientId = PreviewFixtures.patients.first().id,
+            type = AlertType.SOS,
+            title = "Alerta SOS acionado!",
+            description = "Sr. Manuel pediu ajuda",
+            timeLabel = "Hoje, 12:00",
+            latitude = 40.2788,
+            longitude = -7.5042
+        )
+        composeRule.setContent {
+            MoniMedTheme {
+                CaregiverDashboardScreen(
+                    uiState = CaregiverDashboardUiState(
+                        caregiverName = "Ana",
+                        totalPatients = 1,
+                        dosesCompletedToday = 0,
+                        totalDosesToday = 1,
+                        nextDoseMedication = PreviewFixtures.medications.first(),
+                        lowStockMedicationCount = 0,
+                        nextAppointment = PreviewFixtures.appointments.first(),
+                        latestBloodPressure = PreviewFixtures.bloodPressureRecords.first(),
+                        alerts = listOf(sosAlert),
+                        nextDoseSlot = "08:00",
+                        nextDosePatientName = "Sr. Manuel",
+                        nextAppointmentPatientName = "D. Maria",
+                        latestBloodPressurePatientName = "Sr. Manuel"
+                    ),
+                    onOpenSettings = {},
+                    onOpenMedications = {},
+                    onOpenAppointments = {},
+                    onOpenBloodPressure = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(res.getString(R.string.dashboard_open_map_button))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("D. Maria · ${PreviewFixtures.appointments.first().location}")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(
+            res.getString(
+                R.string.dashboard_next_med_with_patient,
+                PreviewFixtures.medications.first().name,
+                "08:00",
+                "Sr. Manuel"
+            )
+        ).assertIsDisplayed()
     }
 }

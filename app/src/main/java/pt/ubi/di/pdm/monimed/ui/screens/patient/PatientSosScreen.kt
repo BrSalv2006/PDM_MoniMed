@@ -5,6 +5,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -14,8 +16,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.notifications.FallDetectionService
+import pt.ubi.di.pdm.monimed.notifications.GeoCoordinates
+import pt.ubi.di.pdm.monimed.notifications.getCurrentCoordinatesOrNull
 import pt.ubi.di.pdm.monimed.ui.components.SosEmergencyContent
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
@@ -30,15 +35,21 @@ private val sosLogger = Logger.withTag("PatientSosScreen")
 @Composable
 fun PatientSosScreen(
     patientName: String,
-    onSendSosNow: () -> Unit,
+    onSendSosNow: (latitude: Double?, longitude: Double?) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     isAutonomous: Boolean = false,
     sosPhone: String = ""
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var countdown by rememberSaveable { mutableIntStateOf(5) }
     var sent by rememberSaveable { mutableStateOf(false) }
+    var capturedCoords by remember { mutableStateOf<GeoCoordinates?>(null) }
+
+    LaunchedEffect(Unit) {
+        capturedCoords = getCurrentCoordinatesOrNull(context, timeoutMs = 3_000L)
+    }
 
     fun clearPendingFallAlert() {
         try {
@@ -52,7 +63,11 @@ fun PatientSosScreen(
         if (!sent) {
             sent = true
             clearPendingFallAlert()
-            onSendSosNow()
+            scope.launch {
+                val coords = capturedCoords ?: getCurrentCoordinatesOrNull(context, timeoutMs = 1_500L)
+                capturedCoords = coords
+                onSendSosNow(coords?.latitude, coords?.longitude)
+            }
         }
     }
 
@@ -103,6 +118,8 @@ fun PatientSosScreen(
         patientName = patientName,
         isAutonomous = isAutonomous,
         sosPhone = sosPhone,
+        latitude = capturedCoords?.latitude,
+        longitude = capturedCoords?.longitude,
         onSendNow = ::completeSos,
         onCancel = ::cancelSosAndExit,
         onBackHome = onCancel,
@@ -119,7 +136,7 @@ private fun PatientSosScreenPreview() {
             patientName = samplePatient.name,
             isAutonomous = true,
             sosPhone = samplePatient.phone,
-            onSendSosNow = {},
+            onSendSosNow = { _, _ -> },
             onCancel = {}
         )
     }

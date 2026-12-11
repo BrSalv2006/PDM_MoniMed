@@ -45,6 +45,7 @@ import pt.ubi.di.pdm.monimed.data.local.PatientEntity
 import pt.ubi.di.pdm.monimed.data.local.UserProfileDao
 import pt.ubi.di.pdm.monimed.data.local.UserProfileEntity
 import pt.ubi.di.pdm.monimed.data.repository.AccountRoleMismatchException
+import pt.ubi.di.pdm.monimed.data.repository.CaregiverPinRateLimitedException
 import pt.ubi.di.pdm.monimed.data.repository.MoniMedLocalStore
 import pt.ubi.di.pdm.monimed.data.repository.MoniMedRepository
 import pt.ubi.di.pdm.monimed.data.repository.extractShortDate
@@ -54,7 +55,9 @@ import pt.ubi.di.pdm.monimed.data.sync.MoniMedBackend
 import pt.ubi.di.pdm.monimed.data.sync.formatPhoneForDisplay
 import pt.ubi.di.pdm.monimed.data.sync.normalizePortuguesePhone
 import pt.ubi.di.pdm.monimed.ui.state.ActiveSessionRole
+import pt.ubi.di.pdm.monimed.ui.state.AlertType
 import pt.ubi.di.pdm.monimed.ui.state.UiText
+import pt.ubi.di.pdm.monimed.ui.viewmodel.CaregiverUnlockResult
 import pt.ubi.di.pdm.monimed.ui.viewmodel.MoniMedViewModel
 import pt.ubi.di.pdm.monimed.ui.viewmodel.mapAuthErrorSlug
 import pt.ubi.di.pdm.monimed.ui.viewmodel.mapAuthFailureToUiText
@@ -145,6 +148,54 @@ class MoniMedAuthAndViewModelTest {
         assertFalse(undoneFallback.taken)
         assertNull(undoneFallback.takenAt)
     }
+
+    @Test
+    fun `viewModel verifyCaregiverPin handles valid, invalid, rate-limited, and offline states`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend()
+        val viewModel = MoniMedViewModel(
+            repository = MoniMedRepository(fakeDb.store, fakeBackend),
+            savedStateHandle = SavedStateHandle()
+        )
+
+        assertEquals(CaregiverUnlockResult.InvalidCode, viewModel.verifyCaregiverPin("123"))
+
+        fakeBackend.expectedCaregiverCode = "654321"
+        assertEquals(CaregiverUnlockResult.Valid, viewModel.verifyCaregiverPin("654321"))
+        assertEquals(CaregiverUnlockResult.InvalidCode, viewModel.verifyCaregiverPin("000000"))
+
+        fakeBackend.verifyCodeError = IOException("offline")
+        assertEquals(CaregiverUnlockResult.NetworkError, viewModel.verifyCaregiverPin("654321"))
+
+        fakeBackend.verifyCodeError = CaregiverPinRateLimitedException()
+        assertEquals(CaregiverUnlockResult.RateLimited, viewModel.verifyCaregiverPin("654321"))
+    }
+
+    @Test
+    fun `repository recordBloodPressure dispatches BP_CRISIS for dependent patient and deleteBloodPressure removes row`() =
+        runTest(testDispatcher) {
+            val fakeDb = FakeLocalDatabase()
+            val fakeBackend = FakeMoniMedBackend()
+            val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+            fakeDb.patients.upsert(
+                PatientEntity(
+                    id = "pat-1",
+                    caregiverId = "cg-1",
+                    name = "Sr. Manuel"
+                )
+            )
+
+            repo.recordBloodPressure("pat-1", 185, 115)
+            val savedRecords = repo.observeBloodPressureRecords().first()
+            assertEquals(1, savedRecords.size)
+            val crisisAlerts = repo.observeAlerts().first()
+            assertEquals(1, crisisAlerts.size)
+            assertEquals(AlertType.BP_CRISIS, crisisAlerts.first().type)
+            assertEquals(1, fakeBackend.dispatchedAlerts.size)
+
+            repo.deleteBloodPressure(savedRecords.first().id)
+            assertTrue(repo.observeBloodPressureRecords().first().isEmpty())
+        }
 
     @Test
     fun `repository verifyPhoneOtpAndCompleteAuth enforces role match and bootstraps autonomous profile`() = runTest(testDispatcher) {
@@ -499,6 +550,38 @@ class MoniMedAuthAndViewModelTest {
         )
     }
 
+    @Test
+    fun `sendSosAlert and sendMissedDoseAlert persist GPS and trigger immediate cloud dispatch`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend()
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+        val viewModel = MoniMedViewModel(repo, SavedStateHandle())
+
+        viewModel.sendSosAlert(
+            patientId = "pat-1",
+            senderName = "D. Rosa",
+            latitude = 40.2779,
+            longitude = -7.5091
+        )
+        advanceUntilIdle()
+
+        val savedSos = fakeDb.alertsFlow.value.single()
+        assertEquals("SOS", savedSos.type)
+        assertEquals(40.2779, savedSos.latitude ?: 0.0, 0.0001)
+        assertEquals(-7.5091, savedSos.longitude ?: 0.0, 0.0001)
+        assertEquals(savedSos.id, fakeBackend.dispatchedAlerts.single().id)
+
+        repo.sendMissedDoseAlert(
+            alertId = "missed-1",
+            patientId = "pat-1",
+            title = "Toma não registada (08:00)",
+            description = "D. Rosa não registou a toma",
+            timeLabel = "10:00"
+        )
+        assertEquals(2, fakeBackend.dispatchedAlerts.size)
+        assertEquals("MISSED_DOSE", fakeBackend.dispatchedAlerts.last().type)
+    }
+
     private fun TestScope.launchCollecting(flow: Flow<*>) = backgroundScope.launch {
         flow.collect()
     }
@@ -581,6 +664,9 @@ private class FakeLocalDatabase {
         override suspend fun upsert(record: BloodPressureEntity) {
             bpFlow.value = bpFlow.value.filterNot { it.id == record.id } + record
         }
+        override suspend fun deleteById(id: String) {
+            bpFlow.value = bpFlow.value.filterNot { it.id == id }
+        }
         override suspend fun deleteAll() {
             bpFlow.value = emptyList()
         }
@@ -626,6 +712,9 @@ private class FakeMoniMedBackend : MoniMedBackend {
     var signOutCalled: Boolean = false
     var clearLocalCalled: Boolean = false
     var onLinkPatient: (() -> Unit)? = null
+    var expectedCaregiverCode: String? = null
+    var verifyCodeError: Throwable? = null
+    val dispatchedAlerts = mutableListOf<AlertEntity>()
 
     override fun currentUserOrNull(): AuthenticatedUserSummary? = nextAuthenticatedUser
 
@@ -684,7 +773,14 @@ private class FakeMoniMedBackend : MoniMedBackend {
         )
         return "pat-linked"
     }
+    override suspend fun verifyCaregiverCode(code: String): Boolean {
+        verifyCodeError?.let { throw it }
+        return expectedCaregiverCode != null && code == expectedCaregiverCode
+    }
     override suspend fun fetchFcmTokenOrNull(): String? = null
+    override suspend fun dispatchAlertImmediate(alert: AlertEntity) {
+        dispatchedAlerts += alert
+    }
     override suspend fun hasPendingUploads(): Boolean = false
 
     override suspend fun clearLocalDatabase() {

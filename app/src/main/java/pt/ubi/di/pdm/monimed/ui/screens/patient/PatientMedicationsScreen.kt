@@ -2,8 +2,6 @@ package pt.ubi.di.pdm.monimed.ui.screens.patient
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,18 +19,13 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,13 +35,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.ui.components.MedicationDoseToggleControls
 import pt.ubi.di.pdm.monimed.ui.components.SosEmergencyBottomBar
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
+import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
@@ -74,8 +68,10 @@ fun PatientMedicationsScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = moniMedSafeContentInsets,
         topBar = {
             TopAppBar(
+                windowInsets = moniMedTopBarInsets,
                 title = {
                     Text(
                         stringResource(R.string.patient_my_meds_title),
@@ -236,101 +232,10 @@ fun PatientMedicationsScreen(
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            if (med.schedules.size > 1) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    med.schedules.forEach { slot ->
-                                        val isTaken = slot in med.takenSlotsToday
-                                        val slotCd = stringResource(
-                                            if (isTaken) {
-                                                R.string.patient_meds_slot_taken_cd
-                                            } else {
-                                                R.string.patient_meds_slot_pending_cd
-                                            },
-                                            slot
-                                        )
-                                        FilterChip(
-                                            selected = isTaken,
-                                            onClick = { onToggleTaken(med, slot) },
-                                            label = {
-                                                Text(
-                                                    text = slot,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = if (isTaken) {
-                                                        Icons.Default.CheckCircle
-                                                    } else {
-                                                        Icons.Default.Schedule
-                                                    },
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = statusColors.success.copy(alpha = 0.14f),
-                                                selectedLabelColor = statusColors.success,
-                                                selectedLeadingIconColor = statusColors.success
-                                            ),
-                                            modifier = Modifier.semantics { contentDescription = slotCd }
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(10.dp))
-                            }
-
-                            val nextPendingSlot = med.schedules.firstOrNull { it !in med.takenSlotsToday }
-                            if (med.takenToday) {
-                                val undoSlot = med.schedules.lastOrNull()
-                                OutlinedButton(
-                                    onClick = { onToggleTaken(med, undoSlot) },
-                                    shape = MaterialTheme.shapes.medium,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = null,
-                                        tint = statusColors.success
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = stringResource(R.string.patient_meds_taken_undo),
-                                        color = statusColors.success,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            } else {
-                                val buttonLabel = if (nextPendingSlot != null) {
-                                    stringResource(R.string.patient_meds_mark_slot_taken, nextPendingSlot)
-                                } else {
-                                    stringResource(R.string.patient_meds_mark_taken)
-                                }
-                                Button(
-                                    onClick = { onToggleTaken(med, nextPendingSlot) },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                    ),
-                                    shape = MaterialTheme.shapes.medium,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(50.dp)
-                                ) {
-                                    Text(
-                                        text = buttonLabel,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
+                            MedicationDoseToggleControls(
+                                medication = med,
+                                onToggleTaken = onToggleTaken
+                            )
                         }
                     }
                 }

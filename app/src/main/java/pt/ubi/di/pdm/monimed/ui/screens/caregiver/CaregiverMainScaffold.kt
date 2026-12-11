@@ -1,6 +1,8 @@
 package pt.ubi.di.pdm.monimed.ui.screens.caregiver
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -25,6 +27,7 @@ import kotlinx.serialization.modules.polymorphic
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.ui.components.CaregiverBottomNavigationBar
 import pt.ubi.di.pdm.monimed.ui.components.CaregiverTab
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.navigation.MoniMedNavTransitions
 import pt.ubi.di.pdm.monimed.ui.screens.common.AppointmentFormScreen
 import pt.ubi.di.pdm.monimed.ui.state.AlertUi
@@ -120,7 +123,10 @@ fun CaregiverMainScaffold(
     modifier: Modifier = Modifier,
     needsRemoteReauth: Boolean = false,
     onCheckPendingUploads: suspend () -> Boolean = { false },
-    onResolveAlert: (id: String) -> Unit = {}
+    onResolveAlert: (id: String) -> Unit = {},
+    onToggleMedicationTaken: (MedicationUi, slot: String?) -> Unit = { _, _ -> },
+    onRecordBloodPressure: (patientId: String, systolic: Int, diastolic: Int) -> Unit = { _, _, _ -> },
+    onDeleteBloodPressure: (id: String) -> Unit = {}
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(CaregiverTab.HOME) }
     val backStack = rememberNavBackStack(CaregiverNavSavedStateConfig, CaregiverRoute.Tabs)
@@ -153,9 +159,12 @@ fun CaregiverMainScaffold(
         alerts.filter { it.patientId in activePatientIds }
     }
 
+    val patientsById = remember(patients) { patients.associateBy { it.id } }
+
     val dashboardUiState = remember(
         resolvedCaregiverName,
         patients,
+        patientsById,
         validMedications,
         validAppointments,
         validBloodPressures,
@@ -163,21 +172,29 @@ fun CaregiverMainScaffold(
     ) {
         val activeMeds = validMedications.filter { it.isActive }
         val unresolvedAlerts = validAlerts.filter { !it.resolved }
+        val nextDoseMed = activeMeds
+            .filter { med -> med.schedules.any { it !in med.takenSlotsToday } || (!med.takenToday && med.schedules.isEmpty()) }
+            .minByOrNull { med ->
+                med.schedules.firstOrNull { it !in med.takenSlotsToday } ?: "99:99"
+            }
+        val nextDoseSlot = nextDoseMed?.schedules?.firstOrNull { it !in nextDoseMed.takenSlotsToday }
+        val nextAppointment = validAppointments.firstOrNull { it.isUpcoming }
+        val latestBp = validBloodPressures.firstOrNull()
         CaregiverDashboardUiState(
             caregiverName = resolvedCaregiverName,
             totalPatients = patients.size,
             dosesCompletedToday = activeMeds.count { it.takenToday },
             totalDosesToday = activeMeds.size,
-            nextDoseMedication = activeMeds
-                .filter { med -> med.schedules.any { it !in med.takenSlotsToday } || (!med.takenToday && med.schedules.isEmpty()) }
-                .minByOrNull { med ->
-                    med.schedules.firstOrNull { it !in med.takenSlotsToday } ?: "99:99"
-                },
+            nextDoseMedication = nextDoseMed,
             lowStockMedicationCount = activeMeds.count { it.isLowStock },
-            nextAppointment = validAppointments.firstOrNull { it.isUpcoming },
-            latestBloodPressure = validBloodPressures.firstOrNull(),
+            nextAppointment = nextAppointment,
+            latestBloodPressure = latestBp,
             recentBloodPressures = validBloodPressures,
-            alerts = unresolvedAlerts
+            alerts = unresolvedAlerts,
+            nextDoseSlot = nextDoseSlot,
+            nextDosePatientName = nextDoseMed?.let { patientsById[it.patientId]?.name },
+            nextAppointmentPatientName = nextAppointment?.let { patientsById[it.patientId]?.name },
+            latestBloodPressurePatientName = latestBp?.let { patientsById[it.patientId]?.name }
         )
     }
 
@@ -203,6 +220,7 @@ fun CaregiverMainScaffold(
             entry<CaregiverRoute.Tabs> {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = moniMedSafeContentInsets,
                     bottomBar = {
                         CaregiverBottomNavigationBar(
                             selectedTab = selectedTab,
@@ -210,10 +228,12 @@ fun CaregiverMainScaffold(
                         )
                     }
                 ) { innerPadding ->
+                    val bottomPadding = innerPadding.calculateBottomPadding()
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(bottom = innerPadding.calculateBottomPadding())
+                            .padding(bottom = bottomPadding)
+                            .consumeWindowInsets(PaddingValues(bottom = bottomPadding))
                     ) {
                         when (selectedTab) {
                             CaregiverTab.HOME -> CaregiverDashboardScreen(
@@ -243,7 +263,8 @@ fun CaregiverMainScaffold(
                                 },
                                 onSelectMedication = { med ->
                                     pushRoute(CaregiverRoute.ViewMedication(med.id))
-                                }
+                                },
+                                onToggleTaken = onToggleMedicationTaken
                             )
 
                             CaregiverTab.APPOINTMENTS -> CaregiverAppointmentsScreen(
@@ -265,7 +286,9 @@ fun CaregiverMainScaffold(
 
                             CaregiverTab.BLOOD_PRESSURE -> CaregiverBloodPressureScreen(
                                 patients = patients,
-                                records = validBloodPressures
+                                records = validBloodPressures,
+                                onRecordBloodPressure = onRecordBloodPressure,
+                                onDeleteBloodPressure = onDeleteBloodPressure
                             )
                         }
                     }
@@ -321,6 +344,7 @@ fun CaregiverMainScaffold(
                             onDeleteMedication(medication.id)
                             popRoute()
                         },
+                        onToggleTaken = onToggleMedicationTaken,
                         onNavigateBack = ::popRoute
                     )
                 }

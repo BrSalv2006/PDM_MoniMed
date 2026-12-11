@@ -48,11 +48,31 @@ data class AppointmentUi(
     val isUpcoming: Boolean = true
 )
 
-enum class BloodPressureStatus(@param:StringRes val labelRes: Int) {
-    LOW(R.string.bp_status_low),
-    NORMAL(R.string.bp_status_normal),
-    ELEVATED(R.string.bp_status_elevated),
-    HIGH(R.string.bp_status_high)
+enum class BloodPressureStatus(
+    @param:StringRes val labelRes: Int,
+    @param:StringRes val patientLabelRes: Int
+) {
+    LOW(R.string.bp_status_low, R.string.bp_status_low),
+    OPTIMAL(R.string.bp_status_optimal, R.string.bp_status_normal),
+    NORMAL(R.string.bp_status_normal, R.string.bp_status_normal),
+    HIGH_NORMAL(R.string.bp_status_high_normal, R.string.bp_status_normal),
+    GRADE_1(R.string.bp_status_grade_1, R.string.bp_status_high),
+    GRADE_2(R.string.bp_status_grade_2, R.string.bp_status_high),
+    GRADE_3_CRISIS(R.string.bp_status_crisis, R.string.bp_status_high)
+}
+
+/**
+ * Classifies office blood pressure according to the ESC/ESH 2018 guidelines
+ * (plus clinical hypotension), evaluating highest severity first across both values.
+ */
+fun classifyBloodPressure(systolic: Int, diastolic: Int): BloodPressureStatus = when {
+    systolic >= 180 || diastolic >= 110 -> BloodPressureStatus.GRADE_3_CRISIS
+    systolic >= 160 || diastolic >= 100 -> BloodPressureStatus.GRADE_2
+    systolic >= 140 || diastolic >= 90 -> BloodPressureStatus.GRADE_1
+    systolic >= 130 || diastolic >= 85 -> BloodPressureStatus.HIGH_NORMAL
+    systolic < 90 || diastolic < 60 -> BloodPressureStatus.LOW
+    systolic < 120 && diastolic < 80 -> BloodPressureStatus.OPTIMAL
+    else -> BloodPressureStatus.NORMAL
 }
 
 data class BloodPressureUi(
@@ -63,18 +83,14 @@ data class BloodPressureUi(
     val diastolic: Int
 ) {
     val status: BloodPressureStatus
-        get() = when {
-            systolic < 90 || diastolic < 60 -> BloodPressureStatus.LOW
-            systolic >= 140 || diastolic >= 90 -> BloodPressureStatus.HIGH
-            systolic >= 130 || diastolic >= 85 -> BloodPressureStatus.ELEVATED
-            else -> BloodPressureStatus.NORMAL
-        }
+        get() = classifyBloodPressure(systolic, diastolic)
 }
 
 enum class AlertType {
     LOW_STOCK,
     MISSED_DOSE,
-    SOS
+    SOS,
+    BP_CRISIS
 }
 
 data class AlertUi(
@@ -84,6 +100,8 @@ data class AlertUi(
     val title: String,
     val description: String,
     val timeLabel: String,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
     val resolved: Boolean = false
 )
 
@@ -145,5 +163,9 @@ data class CaregiverDashboardUiState(
     val nextAppointment: AppointmentUi?,
     val latestBloodPressure: BloodPressureUi?,
     val recentBloodPressures: List<BloodPressureUi> = emptyList(),
-    val alerts: List<AlertUi>
+    val alerts: List<AlertUi>,
+    val nextDoseSlot: String? = null,
+    val nextDosePatientName: String? = null,
+    val nextAppointmentPatientName: String? = null,
+    val latestBloodPressurePatientName: String? = null
 )

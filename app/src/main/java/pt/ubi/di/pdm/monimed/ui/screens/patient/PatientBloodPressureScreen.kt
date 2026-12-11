@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -12,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -31,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,20 +42,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.notifications.SosNotificationDefaults
+import pt.ubi.di.pdm.monimed.ui.components.BloodPressureCrisisDialog
+import pt.ubi.di.pdm.monimed.ui.components.BloodPressureInputsRow
 import pt.ubi.di.pdm.monimed.ui.components.SosEmergencyBottomBar
-import pt.ubi.di.pdm.monimed.ui.components.digitsOnlyTransformation
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
+import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.components.statusColor
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
+import pt.ubi.di.pdm.monimed.ui.state.BloodPressureStatus
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureUi
+import pt.ubi.di.pdm.monimed.ui.state.classifyBloodPressure
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
@@ -74,10 +77,12 @@ fun PatientBloodPressureScreen(
     modifier: Modifier = Modifier,
     onOpenHistory: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val statusColors = LocalMoniMedStatusColors.current
     val systolicState = rememberTextFieldState()
     val diastolicState = rememberTextFieldState()
     var savedMessage by remember { mutableStateOf(false) }
+    var crisisReading by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     LaunchedEffect(systolicState.text, diastolicState.text) {
         if (systolicState.text.isNotEmpty() || diastolicState.text.isNotEmpty()) {
@@ -87,7 +92,9 @@ fun PatientBloodPressureScreen(
 
     val systolic = systolicState.text.toString().toIntOrNull()
     val diastolic = diastolicState.text.toString().toIntOrNull()
-    val canSave = systolic != null && diastolic != null && systolic in 40..280 && diastolic in 30..200
+    val inRange = systolic != null && diastolic != null && systolic in 40..280 && diastolic in 30..200
+    val orderValid = systolic == null || diastolic == null || systolic > diastolic
+    val canSave = inRange && orderValid
 
     fun submit() {
         if (!canSave) return
@@ -95,13 +102,32 @@ fun PatientBloodPressureScreen(
         systolicState.clearText()
         diastolicState.clearText()
         savedMessage = true
+        if (classifyBloodPressure(systolic, diastolic) == BloodPressureStatus.GRADE_3_CRISIS) {
+            SosNotificationDefaults.showBpCrisisNotification(context, systolic, diastolic)
+            crisisReading = systolic to diastolic
+        }
+    }
+
+    crisisReading?.let { (sys, dia) ->
+        BloodPressureCrisisDialog(
+            systolic = sys,
+            diastolic = dia,
+            isPatient = true,
+            onDismiss = { crisisReading = null },
+            onTriggerSos = {
+                crisisReading = null
+                onOpenSos()
+            }
+        )
     }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = moniMedSafeContentInsets,
         topBar = {
             TopAppBar(
+                windowInsets = moniMedTopBarInsets,
                 title = {
                     Text(
                         stringResource(R.string.patient_bp_screen_title),
@@ -126,6 +152,7 @@ fun PatientBloodPressureScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
                 .imePadding()
                 .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
@@ -134,7 +161,7 @@ fun PatientBloodPressureScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             if (latestRecord != null) {
-                val statusColor = latestRecord.status.statusColor()
+                val statusColor = latestRecord.status.statusColor(simplifiedForPatient = true)
 
                 Card(
                     modifier = Modifier
@@ -181,10 +208,12 @@ fun PatientBloodPressureScreen(
                             color = statusColor.copy(alpha = 0.14f)
                         ) {
                             Text(
-                                text = stringResource(latestRecord.status.labelRes),
+                                text = stringResource(latestRecord.status.patientLabelRes),
                                 color = statusColor,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
@@ -192,48 +221,19 @@ fun PatientBloodPressureScreen(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    state = systolicState,
-                    label = { Text(stringResource(R.string.patient_bp_systolic_label)) },
-                    placeholder = { Text(stringResource(R.string.patient_bp_systolic_placeholder)) },
-                    inputTransformation = digitsOnlyTransformation(maxLength = 3),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Next
-                    ),
-                    textStyle = MaterialTheme.typography.headlineSmall.copy(
-                        textAlign = TextAlign.Center,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.weight(1f)
-                )
+            BloodPressureInputsRow(
+                systolicState = systolicState,
+                diastolicState = diastolicState,
+                onDone = ::submit
+            )
 
-                OutlinedTextField(
-                    state = diastolicState,
-                    label = { Text(stringResource(R.string.patient_bp_diastolic_label)) },
-                    placeholder = { Text(stringResource(R.string.patient_bp_diastolic_placeholder)) },
-                    inputTransformation = digitsOnlyTransformation(maxLength = 3),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done
-                    ),
-                    onKeyboardAction = { performDefaultAction ->
-                        submit()
-                        performDefaultAction()
-                    },
-                    textStyle = MaterialTheme.typography.headlineSmall.copy(
-                        textAlign = TextAlign.Center,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.weight(1f)
+            if (inRange && !orderValid) {
+                Text(
+                    text = stringResource(R.string.bp_validation_systolic_gt_diastolic),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 

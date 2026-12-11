@@ -7,8 +7,17 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pt.ubi.di.pdm.monimed.notifications.MedicationReminderScheduler
+import pt.ubi.di.pdm.monimed.ui.state.MedicationReminderStage
+import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
+import pt.ubi.di.pdm.monimed.ui.state.findCurrentDueMedicationSlot
+import pt.ubi.di.pdm.monimed.ui.state.isSlotWithinDueWindow
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import pt.ubi.di.pdm.monimed.data.local.AlertEntity
 import pt.ubi.di.pdm.monimed.data.local.AppointmentEntity
 import pt.ubi.di.pdm.monimed.data.local.BloodPressureEntity
@@ -27,6 +36,7 @@ import pt.ubi.di.pdm.monimed.ui.state.ActiveSessionRole
 import pt.ubi.di.pdm.monimed.ui.state.AlertType
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureStatus
 import pt.ubi.di.pdm.monimed.ui.state.UiText
+import pt.ubi.di.pdm.monimed.ui.state.classifyBloodPressure
 import pt.ubi.di.pdm.monimed.ui.viewmodel.resolveActiveSessionRole
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -152,7 +162,7 @@ class MoniMedMappingTest {
             diastolic = 92,
             recordedAt = "2026-12-05T09:00:00Z"
         ).toUi()
-        assertEquals(BloodPressureStatus.HIGH, bp.status)
+        assertEquals(BloodPressureStatus.GRADE_1, bp.status)
 
         val alert = AlertEntity(
             id = "550e8400-e29b-41d4-a716-446655440006",
@@ -243,13 +253,110 @@ class MoniMedMappingTest {
     @Test
     fun `BloodPressureStatus and UiText preserve resource ids without hardcoded ViewModel copy`() {
         assertEquals(R.string.bp_status_low, BloodPressureStatus.LOW.labelRes)
+        assertEquals(R.string.bp_status_optimal, BloodPressureStatus.OPTIMAL.labelRes)
         assertEquals(R.string.bp_status_normal, BloodPressureStatus.NORMAL.labelRes)
-        assertEquals(R.string.bp_status_elevated, BloodPressureStatus.ELEVATED.labelRes)
-        assertEquals(R.string.bp_status_high, BloodPressureStatus.HIGH.labelRes)
+        assertEquals(R.string.bp_status_high_normal, BloodPressureStatus.HIGH_NORMAL.labelRes)
+        assertEquals(R.string.bp_status_grade_1, BloodPressureStatus.GRADE_1.labelRes)
+        assertEquals(R.string.bp_status_grade_2, BloodPressureStatus.GRADE_2.labelRes)
+        assertEquals(R.string.bp_status_crisis, BloodPressureStatus.GRADE_3_CRISIS.labelRes)
+
+        assertEquals(R.string.bp_status_low, BloodPressureStatus.LOW.patientLabelRes)
+        assertEquals(R.string.bp_status_normal, BloodPressureStatus.OPTIMAL.patientLabelRes)
+        assertEquals(R.string.bp_status_normal, BloodPressureStatus.NORMAL.patientLabelRes)
+        assertEquals(R.string.bp_status_normal, BloodPressureStatus.HIGH_NORMAL.patientLabelRes)
+        assertEquals(R.string.bp_status_high, BloodPressureStatus.GRADE_1.patientLabelRes)
+        assertEquals(R.string.bp_status_high, BloodPressureStatus.GRADE_2.patientLabelRes)
+        assertEquals(R.string.bp_status_high, BloodPressureStatus.GRADE_3_CRISIS.patientLabelRes)
 
         val resText = UiText.StringResource(R.string.auth_error_invalid_pin_format)
         assertEquals(R.string.auth_error_invalid_pin_format, resText.resId)
         val mismatch = AccountRoleMismatchException(isAccountAutonomous = true)
         assertTrue(mismatch.isAccountAutonomous)
+    }
+
+    @Test
+    fun `classifyBloodPressure follows ESC ESH 2018 severity order for systolic and diastolic`() {
+        assertEquals(BloodPressureStatus.GRADE_3_CRISIS, classifyBloodPressure(185, 95))
+        assertEquals(BloodPressureStatus.GRADE_3_CRISIS, classifyBloodPressure(140, 112))
+        assertEquals(BloodPressureStatus.GRADE_3_CRISIS, classifyBloodPressure(185, 55))
+        assertEquals(BloodPressureStatus.GRADE_2, classifyBloodPressure(165, 95))
+        assertEquals(BloodPressureStatus.GRADE_2, classifyBloodPressure(130, 102))
+        assertEquals(BloodPressureStatus.GRADE_1, classifyBloodPressure(120, 95))
+        assertEquals(BloodPressureStatus.GRADE_1, classifyBloodPressure(150, 80))
+        assertEquals(BloodPressureStatus.HIGH_NORMAL, classifyBloodPressure(135, 80))
+        assertEquals(BloodPressureStatus.HIGH_NORMAL, classifyBloodPressure(120, 87))
+        assertEquals(BloodPressureStatus.LOW, classifyBloodPressure(85, 55))
+        assertEquals(BloodPressureStatus.LOW, classifyBloodPressure(115, 55))
+        assertEquals(BloodPressureStatus.LOW, classifyBloodPressure(88, 75))
+        assertEquals(BloodPressureStatus.OPTIMAL, classifyBloodPressure(115, 75))
+        assertEquals(BloodPressureStatus.NORMAL, classifyBloodPressure(125, 78))
+        assertEquals(BloodPressureStatus.NORMAL, classifyBloodPressure(118, 82))
+    }
+
+    @Test
+    fun `due medication window restricts visibility to 30m before until 2h after`() {
+        val med = MedicationUi(
+            id = "med-window-1",
+            patientId = "pat-1",
+            name = "Metformina",
+            dosage = "500mg",
+            schedules = listOf("08:00", "20:00"),
+            currentStock = 10,
+            minimumStock = 2,
+            takenSlotsToday = setOf("08:00")
+        )
+
+        // Too early for 20:00 -> 19:29 is 31m early
+        assertFalse(isSlotWithinDueWindow("20:00", LocalTime.of(19, 29)))
+        assertNull(findCurrentDueMedicationSlot(listOf(med), LocalTime.of(19, 29)))
+
+        // Enters window at 19:30 (30m before) and remains until 22:00 (+2h)
+        assertTrue(isSlotWithinDueWindow("20:00", LocalTime.of(19, 30)))
+        assertEquals("20:00", findCurrentDueMedicationSlot(listOf(med), LocalTime.of(19, 30))?.slot)
+        assertEquals("20:00", findCurrentDueMedicationSlot(listOf(med), LocalTime.of(22, 0))?.slot)
+
+        // Exits window after 2h01m
+        assertFalse(isSlotWithinDueWindow("20:00", LocalTime.of(22, 1)))
+        assertNull(findCurrentDueMedicationSlot(listOf(med), LocalTime.of(22, 1)))
+    }
+
+    @Test
+    fun `medication reminder scheduler builds 6 escalation milestones for untaken slots`() {
+        val med = MedicationUi(
+            id = "med-esc-1",
+            patientId = "pat-1",
+            name = "Enalapril",
+            dosage = "10mg",
+            schedules = listOf("14:00", "20:00"),
+            currentStock = 12,
+            minimumStock = 2,
+            takenSlotsToday = setOf("14:00")
+        )
+        val now = ZonedDateTime.of(LocalDate.of(2026, 12, 11), LocalTime.of(10, 0), ZoneId.of("UTC"))
+        val targets = MedicationReminderScheduler.buildUpcomingTargets(listOf(med), now)
+
+        val todayEveningStages = targets
+            .filter { it.doseDate == "2026-12-11" && it.slot == "20:00" }
+            .map { it.stage }
+        assertEquals(MedicationReminderStage.entries.toList(), todayEveningStages)
+        assertTrue(targets.none { it.doseDate == "2026-12-11" && it.slot == "14:00" })
+    }
+
+    @Test
+    fun `AlertEntity toUi preserves nullable GPS coordinates`() {
+        val withCoords = AlertEntity(
+            id = "alert-gps",
+            patientId = "pat-1",
+            type = "SOS",
+            title = "SOS",
+            description = "Help",
+            timeLabel = "12:00",
+            latitude = 40.2788,
+            longitude = -7.5042,
+            resolved = false,
+            createdAt = "2026-12-11T12:00:00Z"
+        ).toUi()
+        assertEquals(40.2788, withCoords.latitude ?: 0.0, 0.0001)
+        assertEquals(-7.5042, withCoords.longitude ?: 0.0, 0.0001)
     }
 }

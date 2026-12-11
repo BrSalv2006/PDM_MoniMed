@@ -2,6 +2,7 @@ package pt.ubi.di.pdm.monimed.ui.screens.patient
 
 import android.app.NotificationManager
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,22 +65,31 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.ui.components.FullScreenIntentWarningCard
 import pt.ubi.di.pdm.monimed.ui.components.SignOutConfirmDialog
 import pt.ubi.di.pdm.monimed.ui.components.SosEmergencyBottomBar
 import pt.ubi.di.pdm.monimed.ui.components.digitsOnlyTransformation
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
+import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
+import pt.ubi.di.pdm.monimed.ui.components.openOverlayPermissionSettings
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.AppointmentUi
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureUi
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
+import pt.ubi.di.pdm.monimed.ui.state.findCurrentDueMedicationSlot
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
+import pt.ubi.di.pdm.monimed.ui.viewmodel.CaregiverUnlockResult
+import java.time.LocalTime
 
 /**
  * Accessible home screen shared by Dependent and Autonomous Patients.
@@ -98,12 +110,13 @@ fun PatientHomeScreen(
     modifier: Modifier = Modifier,
     autonomousSosPhone: String = "",
     fallDetectionEnabled: Boolean = true,
-    dependentPairingCode: String = "",
     needsRemoteReauth: Boolean = false,
     onUpdateSosPhone: (String) -> Unit = {},
     onUpdateFallDetection: (Boolean) -> Unit = {},
+    onVerifyCaregiverPin: suspend (String) -> CaregiverUnlockResult = { CaregiverUnlockResult.InvalidCode },
     onCheckPendingUploads: suspend () -> Boolean = { false },
-    onSignOut: () -> Unit = {}
+    onSignOut: () -> Unit = {},
+    currentTimeOverride: LocalTime? = null
 ) {
     val context = LocalContext.current
     val statusColors = LocalMoniMedStatusColors.current
@@ -122,32 +135,37 @@ fun PatientHomeScreen(
             }
         )
     }
+    var needsOverlayPermission by remember(fallDetectionEnabled) {
+        mutableStateOf(fallDetectionEnabled && !Settings.canDrawOverlays(context))
+    }
+    var currentTime by remember { mutableStateOf(LocalTime.now()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            currentTime = LocalTime.now()
+        }
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        currentTime = LocalTime.now()
         if (fallDetectionEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val nm = context.getSystemService(NotificationManager::class.java)
             needsFullScreenIntentPermission = nm != null && !nm.canUseFullScreenIntent()
         } else {
             needsFullScreenIntentPermission = false
         }
+        needsOverlayPermission = fallDetectionEnabled && !Settings.canDrawOverlays(context)
     }
     val activeMedications = remember(medications) { medications.filter { it.isActive } }
-    val nextTimeSlot = remember(activeMedications) {
-        activeMedications
-            .flatMap { med ->
-                med.schedules.filter { it !in med.takenSlotsToday }.map { slot -> slot to med }
-            }
-            .minByOrNull { it.first }
-            ?.first
+    val dueSlot = remember(activeMedications, currentTime, currentTimeOverride) {
+        findCurrentDueMedicationSlot(
+            medications = activeMedications,
+            now = currentTimeOverride ?: currentTime
+        )
     }
-    val nextSlotMedications = remember(activeMedications, nextTimeSlot) {
-        if (nextTimeSlot != null) {
-            activeMedications.filter {
-                nextTimeSlot in it.schedules && nextTimeSlot !in it.takenSlotsToday
-            }
-        } else {
-            emptyList()
-        }
+    val hasPendingDosesToday = remember(activeMedications) {
+        activeMedications.any { !it.takenToday }
     }
 
     if (isAutonomous && showAccountDialog) {
@@ -242,23 +260,42 @@ fun PatientHomeScreen(
 
     if (!isAutonomous && showCaregiverUnlockDialog) {
         val pinInputState = rememberTextFieldState()
-        var pinError by remember { mutableStateOf(false) }
+        var pinErrorRes by remember { mutableStateOf<Int?>(null) }
+        var isVerifyingPin by remember { mutableStateOf(false) }
+
         fun verifyAndProceedToSignOut() {
+            if (isVerifyingPin) return
             val entered = pinInputState.text.toString().trim()
-            val expected = dependentPairingCode.trim()
-            if (expected.isNotBlank() && entered == expected) {
-                pinError = false
-                showCaregiverUnlockDialog = false
-                scope.launch {
-                    hasUnsyncedChanges = onCheckPendingUploads()
-                    showSignOutConfirmDialog = true
+            if (entered.length != 6) {
+                pinErrorRes = R.string.dependent_caregiver_unlock_invalid_pin
+                return
+            }
+            scope.launch {
+                isVerifyingPin = true
+                pinErrorRes = null
+                when (onVerifyCaregiverPin(entered)) {
+                    CaregiverUnlockResult.Valid -> {
+                        showCaregiverUnlockDialog = false
+                        hasUnsyncedChanges = onCheckPendingUploads()
+                        showSignOutConfirmDialog = true
+                    }
+                    CaregiverUnlockResult.InvalidCode -> {
+                        pinErrorRes = R.string.dependent_caregiver_unlock_invalid_pin
+                    }
+                    CaregiverUnlockResult.RateLimited -> {
+                        pinErrorRes = R.string.dependent_caregiver_unlock_rate_limited
+                    }
+                    CaregiverUnlockResult.NetworkError -> {
+                        pinErrorRes = R.string.dependent_caregiver_unlock_network_error
+                    }
                 }
-            } else {
-                pinError = true
+                isVerifyingPin = false
             }
         }
         AlertDialog(
-            onDismissRequest = { showCaregiverUnlockDialog = false },
+            onDismissRequest = {
+                if (!isVerifyingPin) showCaregiverUnlockDialog = false
+            },
             title = {
                 Text(
                     stringResource(R.string.dependent_caregiver_unlock_title),
@@ -274,7 +311,14 @@ fun PatientHomeScreen(
                     OutlinedTextField(
                         state = pinInputState,
                         label = { Text(stringResource(R.string.dependent_caregiver_unlock_pin_label)) },
-                        placeholder = { Text(stringResource(R.string.pin_input_placeholder)) },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.pin_input_placeholder),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        },
+                        enabled = !isVerifyingPin,
                         inputTransformation = digitsOnlyTransformation(maxLength = 6),
                         lineLimits = TextFieldLineLimits.SingleLine,
                         keyboardOptions = KeyboardOptions(
@@ -285,12 +329,16 @@ fun PatientHomeScreen(
                             verifyAndProceedToSignOut()
                             performDefaultAction()
                         },
+                        textStyle = MaterialTheme.typography.headlineSmall.copy(
+                            textAlign = TextAlign.Center,
+                            fontWeight = FontWeight.Bold
+                        ),
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (pinError) {
+                    pinErrorRes?.let { errorRes ->
                         Text(
-                            text = stringResource(R.string.dependent_caregiver_unlock_invalid_pin),
+                            text = stringResource(errorRes),
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -300,17 +348,37 @@ fun PatientHomeScreen(
             confirmButton = {
                 Button(
                     onClick = ::verifyAndProceedToSignOut,
+                    enabled = !isVerifyingPin,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError
                     )
                 ) {
-                    Text(stringResource(R.string.dependent_caregiver_unlock_confirm))
+                    if (isVerifyingPin) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onError,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.dependent_caregiver_unlock_confirm),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showCaregiverUnlockDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
+                OutlinedButton(
+                    onClick = { showCaregiverUnlockDialog = false },
+                    enabled = !isVerifyingPin
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_cancel),
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         )
@@ -334,8 +402,10 @@ fun PatientHomeScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = moniMedSafeContentInsets,
         topBar = {
             TopAppBar(
+                windowInsets = moniMedTopBarInsets,
                 title = {
                     Column(
                         modifier = if (!isAutonomous) {
@@ -400,6 +470,15 @@ fun PatientHomeScreen(
                 )
             }
 
+            if (fallDetectionEnabled && needsOverlayPermission) {
+                FullScreenIntentWarningCard(
+                    title = stringResource(R.string.fall_overlay_prompt_title),
+                    body = stringResource(R.string.fall_overlay_prompt_body),
+                    buttonText = stringResource(R.string.fall_overlay_prompt_button),
+                    onGrantClick = { openOverlayPermissionSettings(context) }
+                )
+            }
+
             if (needsRemoteReauth) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -431,28 +510,29 @@ fun PatientHomeScreen(
                 }
             }
 
-            // Next dose highlight card
+            // Next dose highlight card (shown only within [-30m, +2h] of scheduled intake time)
+            val allDosesDoneToday = dueSlot == null && !hasPendingDosesToday
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.extraLarge,
                 colors = CardDefaults.cardColors(
-                    containerColor = if (nextSlotMedications.isEmpty()) {
-                        statusColors.success.copy(alpha = 0.12f)
-                    } else {
-                        MaterialTheme.colorScheme.primaryContainer
+                    containerColor = when {
+                        allDosesDoneToday -> statusColors.success.copy(alpha = 0.12f)
+                        dueSlot != null -> MaterialTheme.colorScheme.primaryContainer
+                        else -> MaterialTheme.colorScheme.surface
                     }
                 )
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = if (nextSlotMedications.isEmpty()) {
+                            imageVector = if (allDosesDoneToday) {
                                 Icons.Default.CheckCircle
                             } else {
                                 Icons.Default.Schedule
                             },
                             contentDescription = null,
-                            tint = if (nextSlotMedications.isEmpty()) {
+                            tint = if (allDosesDoneToday) {
                                 statusColors.success
                             } else {
                                 MaterialTheme.colorScheme.primary
@@ -461,19 +541,22 @@ fun PatientHomeScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = if (nextSlotMedications.isEmpty()) {
-                                stringResource(R.string.patient_meds_up_to_date)
-                            } else {
-                                stringResource(R.string.patient_next_dose_slot, nextTimeSlot.orEmpty())
+                            text = when {
+                                dueSlot != null ->
+                                    stringResource(R.string.patient_next_dose_slot, dueSlot.slot)
+                                allDosesDoneToday ->
+                                    stringResource(R.string.patient_meds_up_to_date)
+                                else ->
+                                    stringResource(R.string.patient_no_meds_due_now_title)
                             },
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.semantics { heading() }
                         )
                     }
 
-                    if (nextTimeSlot != null && nextSlotMedications.isNotEmpty()) {
+                    if (dueSlot != null) {
                         Spacer(modifier = Modifier.height(10.dp))
-                        nextSlotMedications.forEach { med ->
+                        dueSlot.medications.forEach { med ->
                             Text(
                                 text = stringResource(R.string.patient_dose_bullet, med.name, med.dosage),
                                 style = MaterialTheme.typography.bodyLarge,
@@ -483,7 +566,7 @@ fun PatientHomeScreen(
                         }
                         Spacer(modifier = Modifier.height(14.dp))
                         Button(
-                            onClick = { onMarkNextDoseGroup(nextTimeSlot, nextSlotMedications) },
+                            onClick = { onMarkNextDoseGroup(dueSlot.slot, dueSlot.medications) },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -496,13 +579,21 @@ fun PatientHomeScreen(
                             Text(
                                 text = stringResource(R.string.patient_confirm_dose_now),
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     } else {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = stringResource(R.string.patient_all_doses_recorded),
+                            text = stringResource(
+                                if (allDosesDoneToday) {
+                                    R.string.patient_all_doses_recorded
+                                } else {
+                                    R.string.patient_no_meds_due_now_body
+                                }
+                            ),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -534,7 +625,7 @@ fun PatientHomeScreen(
                         R.string.patient_bp_last_summary,
                         latestBloodPressure.systolic,
                         latestBloodPressure.diastolic,
-                        stringResource(latestBloodPressure.status.labelRes)
+                        stringResource(latestBloodPressure.status.patientLabelRes)
                     )
                 } else {
                     stringResource(R.string.patient_bp_record_today)

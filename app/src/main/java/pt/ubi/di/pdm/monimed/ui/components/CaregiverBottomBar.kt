@@ -48,7 +48,8 @@ fun CaregiverBottomNavigationBar(
 ) {
     NavigationBar(
         modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = MaterialTheme.colorScheme.surface,
+        windowInsets = moniMedNavigationBarInsets
     ) {
         CaregiverTab.entries.forEach { tab ->
             val isSelected = selectedTab == tab

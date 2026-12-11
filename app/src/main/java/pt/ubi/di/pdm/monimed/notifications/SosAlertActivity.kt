@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -64,6 +67,8 @@ class SosAlertActivity : ComponentActivity() {
                     patientName = alertPayload.patientName,
                     description = alertPayload.description,
                     timeLabel = alertPayload.timeLabel,
+                    latitude = alertPayload.latitude,
+                    longitude = alertPayload.longitude,
                     onOpenApp = { dismissAlertAndFinish(openMainApp = true) },
                     onDismiss = { dismissAlertAndFinish(openMainApp = false) }
                 )
@@ -101,14 +106,20 @@ class SosAlertActivity : ComponentActivity() {
             ?: getString(R.string.sos_default_time_now)
         val notificationId = intent?.getIntExtra(EXTRA_NOTIFICATION_ID, NO_NOTIFICATION_ID)
             ?: NO_NOTIFICATION_ID
-        alertPayload = SosAlertPayload(patientName, description, timeLabel, notificationId)
+        val rawLat = intent?.getDoubleExtra(EXTRA_LATITUDE, Double.NaN) ?: Double.NaN
+        val rawLng = intent?.getDoubleExtra(EXTRA_LONGITUDE, Double.NaN) ?: Double.NaN
+        val latitude = rawLat.takeIf { !it.isNaN() }
+        val longitude = rawLng.takeIf { !it.isNaN() }
+        alertPayload = SosAlertPayload(patientName, description, timeLabel, notificationId, latitude, longitude)
     }
 
     private data class SosAlertPayload(
         val patientName: String = "",
         val description: String = "",
         val timeLabel: String = "",
-        val notificationId: Int = NO_NOTIFICATION_ID
+        val notificationId: Int = NO_NOTIFICATION_ID,
+        val latitude: Double? = null,
+        val longitude: Double? = null
     )
 
     companion object {
@@ -116,6 +127,8 @@ class SosAlertActivity : ComponentActivity() {
         const val EXTRA_DESCRIPTION = "extra_description"
         const val EXTRA_TIME_LABEL = "extra_time_label"
         const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
+        const val EXTRA_LATITUDE = "extra_latitude"
+        const val EXTRA_LONGITUDE = "extra_longitude"
         private const val NO_NOTIFICATION_ID = Int.MIN_VALUE
     }
 }
@@ -125,9 +138,12 @@ private fun SosWakeContent(
     patientName: String,
     description: String,
     timeLabel: String,
+    latitude: Double?,
+    longitude: Double?,
     onOpenApp: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val resolvedPatientName = patientName.ifBlank { stringResource(R.string.label_patient_default) }
     val resolvedDescription = description.ifBlank {
         stringResource(R.string.sos_default_description, resolvedPatientName)
@@ -180,12 +196,46 @@ private fun SosWakeContent(
                 fontWeight = FontWeight.SemiBold,
                 color = OnSosEmergency.copy(alpha = 0.85f)
             )
+            if (latitude != null && longitude != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = stringResource(
+                        R.string.sos_coordinates_label,
+                        formatCoordinates(latitude, longitude)
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = OnSosEmergency,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
 
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            if (latitude != null && longitude != null) {
+                Button(
+                    onClick = { openMapLocation(context, latitude, longitude, resolvedPatientName) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(58.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OnSosEmergency,
+                        contentColor = SosEmergencyBackground
+                    )
+                ) {
+                    Icon(Icons.Default.LocationOn, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.sos_open_map_button),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
             Button(
                 onClick = onOpenApp,
                 modifier = Modifier

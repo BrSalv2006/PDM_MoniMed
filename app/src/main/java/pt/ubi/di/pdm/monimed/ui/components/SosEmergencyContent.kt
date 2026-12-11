@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -38,6 +39,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.notifications.buildGoogleMapsUrl
+import pt.ubi.di.pdm.monimed.notifications.formatCoordinates
+import pt.ubi.di.pdm.monimed.notifications.openMapLocation
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.OnSosEmergency
 import pt.ubi.di.pdm.monimed.ui.theme.SosEmergencyBackground
@@ -58,11 +62,21 @@ fun SosEmergencyContent(
     onSendNow: () -> Unit,
     onCancel: () -> Unit,
     onBackHome: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    latitude: Double? = null,
+    longitude: Double? = null
 ) {
     val context = LocalContext.current
     val statusColors = LocalMoniMedStatusColors.current
-    val smsBody = stringResource(R.string.patient_sos_sms_body, patientName)
+    val smsBody = if (latitude != null && longitude != null) {
+        stringResource(
+            R.string.patient_sos_sms_body_with_location,
+            patientName,
+            buildGoogleMapsUrl(latitude, longitude)
+        )
+    } else {
+        stringResource(R.string.patient_sos_sms_body, patientName)
+    }
 
     LaunchedEffect(isSent, isAutonomous, sosPhone) {
         if (isSent && isAutonomous && sosPhone.isNotBlank()) {
@@ -72,7 +86,8 @@ fun SosEmergencyContent(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = if (isSent) MaterialTheme.colorScheme.background else SosEmergencyBackground
+        containerColor = if (isSent) MaterialTheme.colorScheme.background else SosEmergencyBackground,
+        contentWindowInsets = moniMedSafeContentInsets
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -225,6 +240,34 @@ fun SosEmergencyContent(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = stringResource(R.string.patient_sos_send_sms),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+
+                if (latitude != null && longitude != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.sos_coordinates_label,
+                            formatCoordinates(latitude, longitude)
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { openMapLocation(context, latitude, longitude, patientName) },
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                    ) {
+                        Icon(Icons.Default.LocationOn, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.sos_open_map_button),
                             style = MaterialTheme.typography.labelLarge
                         )
                     }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -59,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.ui.components.PatientDropdownSelector
 import pt.ubi.di.pdm.monimed.ui.components.digitsOnlyTransformation
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
+import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
@@ -177,6 +180,7 @@ fun CaregiverEditMedicationScreen(
         Scaffold(
             modifier = modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = moniMedSafeContentInsets,
             topBar = {
                 TopAppBar(
                     title = {
@@ -186,6 +190,7 @@ fun CaregiverEditMedicationScreen(
                             )
                         )
                     },
+                    windowInsets = moniMedTopBarInsets,
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack) {
                             Icon(
@@ -201,6 +206,7 @@ fun CaregiverEditMedicationScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
                     .imePadding()
                     .padding(horizontal = 20.dp)
                     .verticalScroll(rememberScrollState()),
@@ -254,7 +260,7 @@ fun CaregiverEditMedicationScreen(
                             InputChip(
                                 selected = true,
                                 onClick = { if (schedules.size > 1) schedules.remove(slot) },
-                                label = { Text(slot) },
+                                label = { Text(text = slot, maxLines = 1, softWrap = false) },
                                 trailingIcon = if (schedules.size > 1) {
                                     {
                                         Icon(
@@ -274,7 +280,11 @@ fun CaregiverEditMedicationScreen(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.edit_med_add_hour_button))
+                            Text(
+                                text = stringResource(R.string.edit_med_add_hour_button),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }

@@ -51,6 +51,10 @@ android {
         compose = true
         buildConfig = true
     }
+
+    lint {
+        checkTestSources = false
+    }
 }
 
 ksp {

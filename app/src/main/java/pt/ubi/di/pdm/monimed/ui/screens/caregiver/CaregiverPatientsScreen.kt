@@ -51,13 +51,13 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import pt.ubi.di.pdm.monimed.R
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import pt.ubi.di.pdm.monimed.ui.components.ScreenHeader
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.PatientSummaryUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
@@ -109,6 +109,7 @@ fun CaregiverPatientsScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = moniMedSafeContentInsets,
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddPatient,
@@ -266,6 +267,7 @@ fun CaregiverPatientsScreen(
                                             shape = MaterialTheme.shapes.small,
                                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
                                             modifier = Modifier
+                                                .weight(1f, fill = false)
                                                 .minimumInteractiveComponentSize()
                                                 .clickable(onClickLabel = stringResource(R.string.patients_copy_pin_cd)) {
                                                 scope.launch {
@@ -291,7 +293,9 @@ fun CaregiverPatientsScreen(
                                                     ),
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Icon(
@@ -303,6 +307,8 @@ fun CaregiverPatientsScreen(
                                             }
                                         }
 
+                                        Spacer(modifier = Modifier.width(8.dp))
+
                                         TextButton(onClick = { onResetPatientCode(patient.id) }) {
                                             Icon(
                                                 imageVector = Icons.Default.Refresh,
@@ -311,8 +317,10 @@ fun CaregiverPatientsScreen(
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
-                                                stringResource(R.string.patients_new_pin_button),
-                                                style = MaterialTheme.typography.bodyMedium
+                                                text = stringResource(R.string.patients_new_pin_button),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }

@@ -60,11 +60,11 @@
 
     <string name="pin_screen_title">Associar ao Cuidador</string>
     <string name="pin_screen_heading">Código de Ligação</string>
-    <string name="pin_screen_instructions">Peça ao seu cuidador o código de 6 dígitos que aparece no telemóvel dele.</string>
+    <string name="pin_screen_instructions">Peça ao seu cuidador o código individual de 6 dígitos deste utente (disponível no separador Utentes).</string>
     <string name="pin_input_label">Código de 6 dígitos</string>
     <string name="pin_input_placeholder">Ex: 482910</string>
     <string name="pin_submit_button">ASSOCIAR</string>
-    <string name="pin_icon_cd">Código do cuidador</string>
+    <string name="pin_icon_cd">Código individual do utente</string>
 
     <string name="login_title_autonomous">Conta Utente Autónomo</string>
     <string name="login_title_caregiver">Conta de Cuidador</string>
@@ -127,6 +127,8 @@
     <string name="dashboard_bp_agenda_title">Tensão Arterial e Agenda</string>
     <string name="dashboard_med_plan_title">Plano de medicação</string>
     <string name="dashboard_next_med">Próxima: %1$s</string>
+    <string name="dashboard_next_med_with_patient">Próxima: %1$s (%2$s) · %3$s</string>
+    <string name="dashboard_next_med_with_patient_no_slot">Próxima: %1$s · %2$s</string>
     <string name="dashboard_doses_up_to_date">Tomas de hoje em dia</string>
     <plurals name="dashboard_low_stock_count">
         <item quantity="one">%1$d medicamento por repor</item>
@@ -136,10 +138,12 @@
     <string name="dashboard_no_alerts">Tudo tranquilo! Sem alertas ativos.</string>
     <string name="dashboard_resolve_alert_button">Resolver</string>
     <string name="dashboard_last_bp_title">Última Tensão Registada</string>
+    <string name="dashboard_last_bp_title_with_patient">Última Tensão · %1$s</string>
     <string name="dashboard_last_bp_value">%1$d/%2$d mmHg · %3$s</string>
     <string name="dashboard_no_bp_records">Sem medições registadas</string>
     <string name="dashboard_next_appointment_title">Próxima Consulta</string>
     <string name="dashboard_next_appointment_value">%1$s · %2$s, %3$s</string>
+    <string name="dashboard_appointment_patient_location">%1$s · %2$s</string>
     <string name="dashboard_no_appointments">Sem consultas agendadas</string>
 
     <string name="patients_title">Utentes</string>
@@ -245,9 +249,18 @@
     </plurals>
     <string name="bp_value_mmhg">%1$d/%2$d mmHg</string>
     <string name="bp_status_low">Baixa</string>
+    <string name="bp_status_optimal">Ótima</string>
     <string name="bp_status_normal">Normal</string>
-    <string name="bp_status_elevated">Elevada</string>
+    <string name="bp_status_high_normal">Normal-alta</string>
     <string name="bp_status_high">Alta</string>
+    <string name="bp_status_grade_1">Grau 1</string>
+    <string name="bp_status_grade_2">Grau 2</string>
+    <string name="bp_status_crisis">Crise · Grau 3</string>
+    <string name="bp_add_cd">Registar medição de tensão</string>
+    <string name="bp_dialog_add_title">Registar Tensão Arterial</string>
+    <string name="bp_delete_dialog_title">Eliminar medição?</string>
+    <string name="bp_delete_dialog_body">Tem a certeza que pretende eliminar este registo de tensão (%1$d/%2$d mmHg)?</string>
+    <string name="bp_validation_systolic_gt_diastolic">A máxima (sistólica) tem de ser superior à mínima (diastólica).</string>
 
     <string name="settings_title">Definições</string>
     <string name="settings_sign_out_dialog_title">Terminar sessão?</string>
@@ -256,9 +269,9 @@
     <string name="settings_sign_out_button">Terminar Sessão</string>
     <string name="settings_reauth_banner">Sincronização na nuvem em pausa. Os seus dados locais estão seguros; termine e inicie sessão com rede quando quiser retomar.</string>
     <string name="settings_no_phone">Sem telemóvel registado</string>
-    <string name="settings_pin_title">Código de Ligação (PIN)</string>
+    <string name="settings_pin_title">Código do Cuidador (PIN)</string>
     <string name="settings_pin_placeholder">------</string>
-    <string name="settings_pin_hint">Partilhe este código com o telemóvel do utente.</string>
+    <string name="settings_pin_hint">Use este código para autorizar a saída no telemóvel de um utente dependente.</string>
     <string name="settings_fsi_title">Alertas SOS no Ecrã Bloqueado</string>
     <string name="settings_fsi_description">Ative a permissão de ecrã inteiro para que o alerta SOS apareça imediatamente mesmo com o telemóvel bloqueado.</string>
     <string name="settings_fsi_button">Autorizar Alertas em Ecrã Inteiro</string>
@@ -277,9 +290,11 @@
     <string name="patient_switch_account_confirm_body">Tem a certeza que pretende sair desta conta? Só faça isto se quiser entrar noutra conta.</string>
     <string name="patient_switch_account_confirm_button">Sair mesmo assim</string>
     <string name="dependent_caregiver_unlock_title">Área do Cuidador</string>
-    <string name="dependent_caregiver_unlock_body">Introduza o PIN de 6 dígitos do utente para desvincular este dispositivo.</string>
-    <string name="dependent_caregiver_unlock_pin_label">PIN do utente (6 dígitos)</string>
-    <string name="dependent_caregiver_unlock_invalid_pin">PIN inválido. Verifique o código de 6 dígitos no telemóvel do cuidador.</string>
+    <string name="dependent_caregiver_unlock_body">Introduza o código de 6 dígitos do cuidador (Definições) para desvincular este dispositivo.</string>
+    <string name="dependent_caregiver_unlock_pin_label">Código do cuidador (6 dígitos)</string>
+    <string name="dependent_caregiver_unlock_invalid_pin">Código do cuidador inválido. Confirme nas Definições do cuidador.</string>
+    <string name="dependent_caregiver_unlock_rate_limited">Demasiadas tentativas seguidas. Aguarde alguns minutos e tente novamente.</string>
+    <string name="dependent_caregiver_unlock_network_error">Sem ligação à internet para validar o código do cuidador.</string>
     <string name="dependent_caregiver_unlock_confirm">Desvincular</string>
     <string name="patient_reauth_autonomous">Sincronização em pausa. Os seus registos continuam guardados neste telemóvel.</string>
     <string name="patient_reauth_dependent">Modo local ativo. Os seus registos continuam guardados neste telemóvel.</string>
@@ -366,4 +381,51 @@
     </plurals>
     <string name="fall_fsi_prompt_title">Alertas de Queda no Ecrã Bloqueado</string>
     <string name="fall_fsi_prompt_body">Autorize a permissão de ecrã inteiro para que o aviso de queda apareça imediatamente mesmo com o telemóvel bloqueado.</string>
+    <string name="fall_overlay_prompt_title">Mostrar Quedas por Cima de Outras Apps</string>
+    <string name="fall_overlay_prompt_body">Autorize a sobreposição de ecrã para que a contagem regressiva de queda apareça mesmo com a app em segundo plano.</string>
+    <string name="fall_overlay_prompt_button">Autorizar Sobreposição</string>
+
+    <!-- Due Window, Medication Reminders, GPS Maps & Permission Onboarding -->
+    <string name="patient_no_meds_due_now_title">Sem medicação para tomar agora</string>
+    <string name="patient_no_meds_due_now_body">As próximas tomas aparecem aqui 30 minutos antes da hora marcada.</string>
+    <string name="med_reminder_channel_name">Lembretes de Medicação</string>
+    <string name="med_reminder_channel_description">Avisos de tomas próximas, na hora e em atraso.</string>
+    <string name="med_reminder_before_30m_title">Medicação daqui a 30 minutos (%1$s)</string>
+    <string name="med_reminder_at_time_title">Hora da medicação (%1$s)</string>
+    <string name="med_reminder_after_30m_title">Toma por registar há 30 min (%1$s)</string>
+    <string name="med_reminder_after_60m_title">Toma em atraso há 1 hora (%1$s)</string>
+    <string name="med_reminder_after_90m_title">Último aviso: toma das %1$s</string>
+    <string name="med_reminder_body">Por tomar: %1$s</string>
+    <string name="missed_dose_channel_name">Alertas de Toma em Atraso</string>
+    <string name="missed_dose_channel_description">Avisos ao cuidador após 2 horas sem registo de toma.</string>
+    <string name="missed_dose_alert_title">Toma não registada (%1$s)</string>
+    <string name="missed_dose_alert_description">%1$s não registou a toma de %2$s (%3$s) há mais de 2 horas.</string>
+    <string name="sos_coordinates_label">Localização GPS: %1$s</string>
+    <string name="sos_open_map_button">ABRIR NO MAPA</string>
+    <string name="dashboard_open_map_button">Ver no Mapa</string>
+    <string name="patient_sos_sms_body_with_location">Alerta SOS MoniMed: %1$s precisa de ajuda urgente. Localização: %2$s</string>
+    <string name="patient_sos_open_or_call">LIGAR SOS</string>
+    <string name="permissions_onboarding_title">Ativar Permissões de Proteção</string>
+    <string name="permissions_onboarding_patient_subtitle">Para quedas, localização GPS e avisos de medicação funcionarem mesmo em segundo plano, ative:</string>
+    <string name="permissions_onboarding_caregiver_subtitle">Para receber alertas SOS imediatamente no ecrã bloqueado, ative:</string>
+    <string name="permissions_item_fsi_title">Alertas no ecrã bloqueado</string>
+    <string name="permissions_item_fsi_desc">Mostra o alerta em ecrã inteiro mesmo com o telemóvel bloqueado.</string>
+    <string name="permissions_item_overlay_title">Sobrepor a outras apps</string>
+    <string name="permissions_item_overlay_desc">Abre o aviso de queda automaticamente mesmo noutra aplicação.</string>
+    <string name="permissions_item_exact_alarm_title">Alarmes à hora exata</string>
+    <string name="permissions_item_exact_alarm_desc">Garante lembretes de medicação no minuto certo.</string>
+    <string name="permissions_action_enable">Ativar</string>
+    <string name="permissions_status_enabled">Ativo</string>
+    <string name="permissions_onboarding_later">Mais tarde</string>
+    <string name="permissions_onboarding_done">Continuar</string>
+
+    <!-- Hypertensive Crisis Alerts -->
+    <string name="bp_crisis_channel_name">Crise Hipertensiva</string>
+    <string name="bp_crisis_channel_description">Alertas urgentes quando a tensão arterial atinge Grau 3 (≥180/110 mmHg).</string>
+    <string name="bp_crisis_alert_title">Crise hipertensiva (%1$d/%2$d mmHg)</string>
+    <string name="bp_crisis_alert_description">%1$s registou %2$d/%3$d mmHg (Grau 3 ESC/ESH).</string>
+    <string name="bp_crisis_dialog_title">Crise Hipertensiva Detetada</string>
+    <string name="bp_crisis_dialog_body_patient">A medição %1$d/%2$d mmHg está muito alta. Descanse 5 minutos sentado e procure assistência médica ou acione o SOS.</string>
+    <string name="bp_crisis_dialog_body_caregiver">A medição %1$d/%2$d mmHg atingiu o nível de Crise (Grau 3 ESC/ESH). Avalie o utente de imediato e procure cuidados médicos se os valores se mantiverem.</string>
+    <string name="bp_crisis_trigger_sos">ACIONAR SOS</string>
 </resources>

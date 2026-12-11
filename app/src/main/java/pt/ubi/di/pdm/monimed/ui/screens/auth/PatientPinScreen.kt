@@ -3,6 +3,7 @@ package pt.ubi.di.pdm.monimed.ui.screens.auth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +44,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.ui.components.digitsOnlyTransformation
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
+import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
 /**
@@ -63,8 +66,10 @@ fun PatientPinScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = moniMedSafeContentInsets,
         topBar = {
             TopAppBar(
+                windowInsets = moniMedTopBarInsets,
                 title = { Text(stringResource(R.string.pin_screen_title)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
@@ -81,6 +86,7 @@ fun PatientPinScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
                 .imePadding()
                 .padding(horizontal = 24.dp)
                 .verticalScroll(rememberScrollState()),
@@ -123,7 +129,13 @@ fun PatientPinScreen(
             OutlinedTextField(
                 state = codeState,
                 label = { Text(stringResource(R.string.pin_input_label)) },
-                placeholder = { Text(stringResource(R.string.pin_input_placeholder)) },
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.pin_input_placeholder),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
                 inputTransformation = digitsOnlyTransformation(maxLength = 6),
                 lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(

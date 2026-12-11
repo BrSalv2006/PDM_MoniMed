@@ -35,9 +35,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.ui.components.MedicationDoseToggleControls
+import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
+import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
@@ -54,16 +58,19 @@ fun CaregiverMedicationDetailScreen(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onToggleTaken: (MedicationUi, slot: String?) -> Unit = { _, _ -> }
 ) {
     val statusColors = LocalMoniMedStatusColors.current
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = moniMedSafeContentInsets,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.med_detail_title)) },
+                windowInsets = moniMedTopBarInsets,
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(
@@ -140,6 +147,11 @@ fun CaregiverMedicationDetailScreen(
                 }
             }
 
+            MedicationDoseToggleControls(
+                medication = medication,
+                onToggleTaken = onToggleTaken
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -157,7 +169,12 @@ fun CaregiverMedicationDetailScreen(
                 ) {
                     Icon(Icons.Default.Edit, contentDescription = null)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_edit), fontWeight = FontWeight.Bold)
+                    Text(
+                        text = stringResource(R.string.action_edit),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 OutlinedButton(
@@ -174,9 +191,11 @@ fun CaregiverMedicationDetailScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        stringResource(R.string.action_delete),
+                        text = stringResource(R.string.action_delete),
                         color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

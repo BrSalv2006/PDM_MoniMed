@@ -1,8 +1,6 @@
 package pt.ubi.di.pdm.monimed.ui
 
 import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -15,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -32,6 +29,10 @@ import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.notifications.FallDetectionService
+import pt.ubi.di.pdm.monimed.notifications.MedicationReminderScheduler
+import pt.ubi.di.pdm.monimed.ui.components.PermissionOnboardingDialog
+import pt.ubi.di.pdm.monimed.ui.components.collectMissingRuntimePermissions
+import pt.ubi.di.pdm.monimed.ui.components.readSpecialPermissionsState
 import pt.ubi.di.pdm.monimed.ui.navigation.MoniMedNavTransitions
 import pt.ubi.di.pdm.monimed.ui.screens.auth.CaregiverLoginScreen
 import pt.ubi.di.pdm.monimed.ui.screens.auth.CaregiverRegisterScreen
@@ -152,64 +153,6 @@ fun MoniMedApp(
     val authBackStack = rememberNavBackStack(RootNavSavedStateConfig, AuthRoute.RoleSelection)
     val patientBackStack = rememberNavBackStack(RootNavSavedStateConfig, PatientRoute.Home)
 
-    var notificationPromptedThisSession by rememberSaveable { mutableStateOf(false) }
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            viewModel.syncFcmToken()
-        }
-    }
-
-    fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPromptedThisSession) {
-            val hasPermission = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!hasPermission) {
-                notificationPromptedThisSession = true
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-    }
-
-    fun popAuthRoute() {
-        viewModel.clearAuthMessages()
-        if (authBackStack.size > 1) {
-            authBackStack.removeAt(authBackStack.lastIndex)
-        }
-    }
-
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        viewModel.refreshCurrentDate()
-        if (activeSessionRole == ActiveSessionRole.CAREGIVER) {
-            viewModel.syncFcmToken()
-        }
-    }
-
-    LaunchedEffect(activeSessionRole) {
-        when (activeSessionRole) {
-            ActiveSessionRole.DISCONNECTED -> {
-                notificationPromptedThisSession = false
-                patientBackStack.clear()
-                patientBackStack.add(PatientRoute.Home)
-            }
-
-            ActiveSessionRole.CAREGIVER -> {
-                authBackStack.clear()
-                authBackStack.add(AuthRoute.RoleSelection)
-                requestNotificationPermissionIfNeeded()
-            }
-
-            ActiveSessionRole.DEPENDENT_PATIENT,
-            ActiveSessionRole.AUTONOMOUS_PATIENT -> {
-                authBackStack.clear()
-                authBackStack.add(AuthRoute.RoleSelection)
-            }
-        }
-    }
-
     val activePatientForMonitor = patients.firstOrNull()
     val isPatientRole = activeSessionRole == ActiveSessionRole.DEPENDENT_PATIENT ||
         activeSessionRole == ActiveSessionRole.AUTONOMOUS_PATIENT
@@ -226,6 +169,95 @@ fun MoniMedApp(
         null
     }
 
+    var runtimePromptedForRole by rememberSaveable { mutableStateOf<String?>(null) }
+    var onboardingDismissedForRole by rememberSaveable { mutableStateOf<String?>(null) }
+    var showPermissionOnboardingDialog by rememberSaveable { mutableStateOf(false) }
+    var specialPermissionsState by remember {
+        mutableStateOf(readSpecialPermissionsState(context, activeSessionRole))
+    }
+
+    fun refreshSpecialPermissionsAndMaybeShow(role: ActiveSessionRole) {
+        val updated = readSpecialPermissionsState(context, role)
+        specialPermissionsState = updated
+        showPermissionOnboardingDialog = role != ActiveSessionRole.DISCONNECTED &&
+            updated.hasPending &&
+            onboardingDismissedForRole != role.name
+    }
+
+    val runtimePermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (results[Manifest.permission.POST_NOTIFICATIONS] == true) {
+            viewModel.syncFcmToken()
+        }
+        val grantedLocation = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (grantedLocation && monitorTarget != null) {
+            try {
+                FallDetectionService.start(
+                    context = context,
+                    patientId = monitorTarget.id,
+                    patientName = monitorTarget.name,
+                    isAutonomous = isAutonomousMonitor,
+                    sosPhone = monitorSosPhone
+                )
+            } catch (e: Exception) {
+                appLogger.w(e) { "Unable to refresh fall detection service after location grant" }
+            }
+        }
+        if (isPatientRole) {
+            MedicationReminderScheduler.syncAlarms(context, medications, enabled = true)
+        }
+        refreshSpecialPermissionsAndMaybeShow(activeSessionRole)
+    }
+
+    fun popAuthRoute() {
+        viewModel.clearAuthMessages()
+        if (authBackStack.size > 1) {
+            authBackStack.removeAt(authBackStack.lastIndex)
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshCurrentDate()
+        if (activeSessionRole == ActiveSessionRole.CAREGIVER) {
+            viewModel.syncFcmToken()
+        }
+        if (activeSessionRole != ActiveSessionRole.DISCONNECTED) {
+            val updated = readSpecialPermissionsState(context, activeSessionRole)
+            specialPermissionsState = updated
+            if (showPermissionOnboardingDialog && !updated.hasPending) {
+                showPermissionOnboardingDialog = false
+            }
+        }
+    }
+
+    LaunchedEffect(activeSessionRole) {
+        when (activeSessionRole) {
+            ActiveSessionRole.DISCONNECTED -> {
+                runtimePromptedForRole = null
+                onboardingDismissedForRole = null
+                showPermissionOnboardingDialog = false
+                patientBackStack.clear()
+                patientBackStack.add(PatientRoute.Home)
+            }
+
+            ActiveSessionRole.CAREGIVER,
+            ActiveSessionRole.DEPENDENT_PATIENT,
+            ActiveSessionRole.AUTONOMOUS_PATIENT -> {
+                authBackStack.clear()
+                authBackStack.add(AuthRoute.RoleSelection)
+                val missingRuntime = collectMissingRuntimePermissions(context, activeSessionRole)
+                if (missingRuntime.isNotEmpty() && runtimePromptedForRole != activeSessionRole.name) {
+                    runtimePromptedForRole = activeSessionRole.name
+                    runtimePermissionsLauncher.launch(missingRuntime.toTypedArray())
+                } else {
+                    refreshSpecialPermissionsAndMaybeShow(activeSessionRole)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(
         monitorTarget?.id,
         monitorTarget?.name,
@@ -233,7 +265,6 @@ fun MoniMedApp(
         monitorSosPhone
     ) {
         if (monitorTarget != null) {
-            requestNotificationPermissionIfNeeded()
             try {
                 FallDetectionService.start(
                     context = context,
@@ -252,6 +283,25 @@ fun MoniMedApp(
                 appLogger.w(e) { "Unable to stop fall detection service" }
             }
         }
+    }
+
+    LaunchedEffect(isPatientRole, medications) {
+        MedicationReminderScheduler.syncAlarms(
+            context = context,
+            medications = medications,
+            enabled = isPatientRole
+        )
+    }
+
+    if (showPermissionOnboardingDialog && activeSessionRole != ActiveSessionRole.DISCONNECTED) {
+        PermissionOnboardingDialog(
+            role = activeSessionRole,
+            state = specialPermissionsState,
+            onDismiss = {
+                onboardingDismissedForRole = activeSessionRole.name
+                showPermissionOnboardingDialog = false
+            }
+        )
     }
 
     LaunchedEffect(authState.pendingOtp, activeSessionRole) {
@@ -399,6 +449,9 @@ fun MoniMedApp(
                 onSaveAppointment = viewModel::saveAppointment,
                 onDeleteAppointment = viewModel::deleteAppointment,
                 onResolveAlert = viewModel::resolveAlert,
+                onToggleMedicationTaken = viewModel::toggleMedicationTaken,
+                onRecordBloodPressure = viewModel::recordBloodPressure,
+                onDeleteBloodPressure = viewModel::deleteBloodPressure,
                 onSignOut = viewModel::signOut
             )
         }
@@ -463,11 +516,6 @@ fun MoniMedApp(
                             } else {
                                 currentPatient?.fallDetectionEnabled ?: true
                             },
-                            dependentPairingCode = if (!isAutonomous) {
-                                currentPatient?.patientCode.orEmpty()
-                            } else {
-                                ""
-                            },
                             needsRemoteReauth = needsRemoteReauth,
                             medications = patientMeds,
                             nextAppointment = patientAppointments.firstOrNull { it.isUpcoming },
@@ -481,6 +529,7 @@ fun MoniMedApp(
                             onOpenSos = { patientBackStack.add(PatientRoute.Sos) },
                             onUpdateSosPhone = viewModel::updateAutonomousSosPhone,
                             onUpdateFallDetection = viewModel::updateAutonomousFallDetection,
+                            onVerifyCaregiverPin = viewModel::verifyCaregiverPin,
                             onCheckPendingUploads = viewModel::hasPendingUploads,
                             onSignOut = viewModel::signOut
                         )
@@ -527,7 +576,8 @@ fun MoniMedApp(
                         AutonomousBloodPressureHistoryScreen(
                             records = patientBp,
                             onOpenSos = { patientBackStack.add(PatientRoute.Sos) },
-                            onNavigateBack = ::popPatientRoute
+                            onNavigateBack = ::popPatientRoute,
+                            onDeleteBloodPressure = viewModel::deleteBloodPressure
                         )
                     }
 
@@ -611,9 +661,14 @@ fun MoniMedApp(
                             patientName = activePatientName,
                             isAutonomous = isAutonomous,
                             sosPhone = autonomousProfile.sosPhone,
-                            onSendSosNow = {
+                            onSendSosNow = { lat, lng ->
                                 if (patientId != null) {
-                                    viewModel.sendSosAlert(patientId, activePatientName)
+                                    viewModel.sendSosAlert(
+                                        patientId = patientId,
+                                        senderName = activePatientName,
+                                        latitude = lat,
+                                        longitude = lng
+                                    )
                                 }
                             },
                             onCancel = ::popPatientRoute
