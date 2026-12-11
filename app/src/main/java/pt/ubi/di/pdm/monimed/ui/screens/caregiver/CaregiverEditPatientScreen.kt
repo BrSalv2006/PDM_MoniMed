@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.data.sync.normalizePortuguesePhone
 import pt.ubi.di.pdm.monimed.ui.components.digitsOnlyTransformation
 import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
@@ -69,18 +70,23 @@ fun CaregiverEditPatientScreen(
         val addressState = rememberTextFieldState(existingPatient?.address.orEmpty())
         val phoneState = rememberTextFieldState(existingPatient?.phone.orEmpty())
 
+        val phoneText = phoneState.text.toString()
+        val normalizedPhone = normalizePortuguesePhone(phoneText)
+        val isPhoneValid = normalizedPhone != null
+        val isPhoneInvalid = phoneText.isNotBlank() && !isPhoneValid
+
         val age = ageState.text.toString().toIntOrNull()
         val canSave = nameState.text.isNotBlank() &&
             age != null &&
             age in 1..130 &&
             addressState.text.isNotBlank() &&
-            phoneState.text.isNotBlank()
+            isPhoneValid
 
         fun submit() {
             if (!canSave) return
             onSave(
                 nameState.text.toString().trim(),
-                age,
+                age!!,
                 addressState.text.toString().trim(),
                 phoneState.text.toString().trim()
             )
@@ -167,6 +173,14 @@ fun CaregiverEditPatientScreen(
                     state = phoneState,
                     label = { Text(stringResource(R.string.label_phone)) },
                     leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
+                    isError = isPhoneInvalid,
+                    supportingText = {
+                        if (isPhoneInvalid) {
+                            Text(stringResource(R.string.auth_error_invalid_phone_format))
+                        } else {
+                            Text(stringResource(R.string.phone_pt_hint))
+                        }
+                    },
                     lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Phone,

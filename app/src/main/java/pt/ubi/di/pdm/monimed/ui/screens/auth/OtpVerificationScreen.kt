@@ -73,11 +73,13 @@ fun OtpVerificationScreen(
     val otpState = rememberTextFieldState()
     val autofillManager = LocalAutofillManager.current
 
+    val otpText = otpState.text.toString()
+    val canSubmit = otpText.length == 6 && !isLoading
+
     fun submit() {
-        if (!isLoading) {
-            autofillManager?.commit()
-            onVerifyOtp(otpState.text.toString())
-        }
+        if (!canSubmit) return
+        autofillManager?.commit()
+        onVerifyOtp(otpText)
     }
 
     Scaffold(
@@ -181,7 +183,7 @@ fun OtpVerificationScreen(
 
             Button(
                 onClick = ::submit,
-                enabled = !isLoading,
+                enabled = canSubmit,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
