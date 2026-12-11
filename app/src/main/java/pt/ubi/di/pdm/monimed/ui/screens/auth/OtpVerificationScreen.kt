@@ -48,8 +48,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.data.sync.formatPhoneForDisplay
+import pt.ubi.di.pdm.monimed.ui.components.AuthMessageBanners
 import pt.ubi.di.pdm.monimed.ui.components.digitsOnlyTransformation
-import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
 /**
@@ -69,7 +69,6 @@ fun OtpVerificationScreen(
 ) {
     val otpState = rememberTextFieldState()
     val autofillManager = LocalAutofillManager.current
-    val statusColors = LocalMoniMedStatusColors.current
 
     fun submit() {
         if (!isLoading) {
@@ -151,7 +150,7 @@ fun OtpVerificationScreen(
                     submit()
                     performDefaultAction()
                 },
-                textStyle = MaterialTheme.typography.headlineSmall.copy(
+                textStyle = MaterialTheme.typography.headlineMedium.copy(
                     textAlign = TextAlign.Center,
                     fontWeight = FontWeight.Bold
                 ),
@@ -161,25 +160,10 @@ fun OtpVerificationScreen(
                     .semantics { contentType = ContentType.SmsOtpCode }
             )
 
-            if (!infoMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = infoMessage,
-                    color = statusColors.success,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            if (!errorMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = errorMessage,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center
-                )
-            }
+            AuthMessageBanners(
+                infoMessage = infoMessage,
+                errorMessage = errorMessage
+            )
 
             Spacer(modifier = Modifier.height(24.dp))
 

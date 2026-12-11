@@ -12,11 +12,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import co.touchlab.kermit.Logger
 import kotlinx.coroutines.delay
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.notifications.FallDetectionService
 import pt.ubi.di.pdm.monimed.ui.components.SosEmergencyContent
+import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
+
+private val sosLogger = Logger.withTag("PatientSosScreen")
 
 /**
  * SOS confirmation screen with a 5-second safety countdown.
@@ -36,22 +40,24 @@ fun PatientSosScreen(
     var countdown by rememberSaveable { mutableIntStateOf(5) }
     var sent by rememberSaveable { mutableStateOf(false) }
 
+    fun clearPendingFallAlert() {
+        try {
+            FallDetectionService.cancelPendingFall(context)
+        } catch (e: Exception) {
+            sosLogger.w(e) { "Failed to cancel pending fall alert" }
+        }
+    }
+
     fun completeSos() {
         if (!sent) {
             sent = true
-            try {
-                FallDetectionService.cancelPendingFall(context)
-            } catch (_: Exception) {
-            }
+            clearPendingFallAlert()
             onSendSosNow()
         }
     }
 
     fun cancelSosAndExit() {
-        try {
-            FallDetectionService.cancelPendingFall(context)
-        } catch (_: Exception) {
-        }
+        clearPendingFallAlert()
         onCancel()
     }
 
@@ -108,10 +114,11 @@ fun PatientSosScreen(
 @Composable
 private fun PatientSosScreenPreview() {
     MoniMedTheme {
+        val samplePatient = PreviewFixtures.patients.first()
         PatientSosScreen(
-            patientName = "António Ferreira",
+            patientName = samplePatient.name,
             isAutonomous = true,
-            sosPhone = "912 345 678",
+            sosPhone = samplePatient.phone,
             onSendSosNow = {},
             onCancel = {}
         )

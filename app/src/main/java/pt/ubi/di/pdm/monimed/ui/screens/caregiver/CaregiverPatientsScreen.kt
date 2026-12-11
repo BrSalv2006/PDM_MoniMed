@@ -37,9 +37,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
-import pt.ubi.di.pdm.monimed.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,9 +47,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import pt.ubi.di.pdm.monimed.R
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import pt.ubi.di.pdm.monimed.ui.components.ScreenHeader
@@ -219,7 +221,7 @@ fun CaregiverPatientsScreen(
                                         )
                                         Text(
                                             text = stringResource(
-                                                R.string.patients_med_alert_counts,
+                                                R.string.common_summary_pair,
                                                 pluralStringResource(
                                                     R.plurals.patients_med_count,
                                                     summary.totalMedications,

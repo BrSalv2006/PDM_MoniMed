@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -13,14 +12,12 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.media.AudioAttributes
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,21 +53,28 @@ sealed interface FallAlertUiState {
 
 /**
  * Foreground sensor monitor running on Patient devices while fall detection is enabled.
- * Launches the full-screen [FallAlertActivity] countdown upon confirmed fall impact + stillness and
- * guarantees wake-locked local save + PowerSync flush to notify the caregiver.
+ * Samples at 50 Hz (zero hardware batching), launches [FallAlertActivity] full-screen on fall,
+ * and guarantees wake-locked local save + PowerSync flush to notify the caregiver.
  */
 class FallDetectionService : Service(), SensorEventListener {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fallDetector = FallDetector()
+    private val stateLock = Any()
+
     private var sensorManager: SensorManager? = null
     private var fallCountdownJob: Job? = null
     private var fallWakeLock: PowerManager.WakeLock? = null
 
+    @Volatile
     private var activePatientId: String = ""
+    @Volatile
     private var activePatientName: String = ""
+    @Volatile
     private var activeIsAutonomous: Boolean = false
+    @Volatile
     private var activeSosPhone: String = ""
+    @Volatile
     private var isSensorRegistered = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -100,14 +104,14 @@ class FallDetectionService : Service(), SensorEventListener {
 
             ACTION_START, null -> {
                 if (intent != null) {
-                    activePatientId = intent.getStringExtra(EXTRA_PATIENT_ID).orEmpty()
-                    activePatientName = intent.getStringExtra(EXTRA_PATIENT_NAME)
-                        ?.takeIf { it.isNotBlank() }
-                        ?: getString(R.string.label_patient_default)
-                    activeIsAutonomous = intent.getBooleanExtra(EXTRA_IS_AUTONOMOUS, false)
-                    activeSosPhone = intent.getStringExtra(EXTRA_SOS_PHONE).orEmpty()
+                    synchronized(stateLock) {
+                        activePatientId = intent.getStringExtra(EXTRA_PATIENT_ID).orEmpty()
+                        activePatientName = intent.getStringExtra(EXTRA_PATIENT_NAME).orEmpty().trim()
+                        activeIsAutonomous = intent.getBooleanExtra(EXTRA_IS_AUTONOMOUS, false)
+                        activeSosPhone = intent.getStringExtra(EXTRA_SOS_PHONE).orEmpty()
+                    }
                 }
-                if (activePatientId.isBlank()) {
+                if (activePatientId.isBlank() || activePatientName.isBlank()) {
                     serviceScope.launch { restorePatientMetadataIfNeeded() }
                 }
                 ensureChannels()
@@ -125,15 +129,17 @@ class FallDetectionService : Service(), SensorEventListener {
             repo.ensureDatabaseReady()
             val patient = repo.observePatients().first().firstOrNull() ?: return
             val profile = repo.observeCurrentProfile().first()
-            if (activePatientId.isBlank()) {
-                activePatientId = patient.id
-            }
-            if (activePatientName.isBlank()) {
-                activePatientName = patient.name
-            }
-            if (profile != null) {
-                activeIsAutonomous = profile.profileType == "AUTONOMOUS"
-                activeSosPhone = profile.sosPhone.orEmpty()
+            synchronized(stateLock) {
+                if (activePatientId.isBlank()) {
+                    activePatientId = patient.id
+                }
+                if (activePatientName.isBlank()) {
+                    activePatientName = patient.name
+                }
+                if (profile != null) {
+                    activeIsAutonomous = profile.profileType == "AUTONOMOUS"
+                    activeSosPhone = profile.sosPhone.orEmpty()
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -172,11 +178,18 @@ class FallDetectionService : Service(), SensorEventListener {
     }
 
     private fun registerAccelerometer() {
-        if (isSensorRegistered) return
-        val manager = getSystemService(SensorManager::class.java) ?: return
-        val accelerometer = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
-        sensorManager = manager
-        isSensorRegistered = manager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_UI)
+        synchronized(stateLock) {
+            if (isSensorRegistered) return
+            val manager = getSystemService(SensorManager::class.java) ?: return
+            val accelerometer = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+            sensorManager = manager
+            isSensorRegistered = manager.registerListener(
+                this,
+                accelerometer,
+                SensorManager.SENSOR_DELAY_GAME,
+                0
+            )
+        }
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -196,140 +209,165 @@ class FallDetectionService : Service(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     private fun onConfirmedFall() {
-        if (fallCountdownJob?.isActive == true) return
+        synchronized(stateLock) {
+            if (fallCountdownJob?.isActive == true) return
+        }
         serviceScope.launch {
-            if (activePatientId.isBlank()) {
+            if (activePatientId.isBlank() || activePatientName.isBlank()) {
                 restorePatientMetadataIfNeeded()
             }
-            if (activePatientId.isBlank()) return@launch
-            startFallCountdownLocked(
-                patientIdSnapshot = activePatientId,
-                patientNameSnapshot = activePatientName.ifBlank {
-                    getString(R.string.label_patient_default)
-                },
-                autonomousSnapshot = activeIsAutonomous,
+            val idSnapshot: String
+            val nameSnapshot: String
+            val autonomousSnapshot: Boolean
+            val sosPhoneSnapshot: String
+            synchronized(stateLock) {
+                idSnapshot = activePatientId
+                nameSnapshot = activePatientName.ifBlank { getString(R.string.label_patient_default) }
+                autonomousSnapshot = activeIsAutonomous
                 sosPhoneSnapshot = activeSosPhone
+                if (idSnapshot.isBlank() || fallCountdownJob?.isActive == true) return@launch
+            }
+            startFallCountdown(
+                patientIdSnapshot = idSnapshot,
+                patientNameSnapshot = nameSnapshot,
+                autonomousSnapshot = autonomousSnapshot,
+                sosPhoneSnapshot = sosPhoneSnapshot
             )
         }
     }
 
-    private fun startFallCountdownLocked(
+    private fun startFallCountdown(
         patientIdSnapshot: String,
         patientNameSnapshot: String,
         autonomousSnapshot: Boolean,
         sosPhoneSnapshot: String
     ) {
-        if (fallCountdownJob?.isActive == true) return
-        acquireFallWakeLock()
-        ensureChannels()
+        synchronized(stateLock) {
+            if (fallCountdownJob?.isActive == true) return
+            acquireFallWakeLock()
+            ensureChannels()
 
-        _alertUiState.value = FallAlertUiState.Countdown(
-            patientName = patientNameSnapshot,
-            secondsRemaining = FALL_COUNTDOWN_SECONDS,
-            isAutonomous = autonomousSnapshot,
-            sosPhone = sosPhoneSnapshot
-        )
-
-        val fallActivityIntent = Intent(this, FallAlertActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val fullScreenPendingIntent = PendingIntent.getActivity(
-            this,
-            REQ_OPEN_FALL_ACTIVITY,
-            fallActivityIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val cancelPendingIntent = PendingIntent.getService(
-            this,
-            REQ_CANCEL_FALL,
-            Intent(this, FallDetectionService::class.java).apply { action = ACTION_CANCEL_FALL },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val sendNowPendingIntent = PendingIntent.getService(
-            this,
-            REQ_SEND_NOW,
-            Intent(this, FallDetectionService::class.java).apply { action = ACTION_SEND_NOW },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val manager = getSystemService(NotificationManager::class.java)
-        val alertNotification = NotificationCompat.Builder(this, CHANNEL_ID_FALL_ALERT)
-            .setSmallIcon(R.drawable.ic_sos_notification)
-            .setColor(ContextCompat.getColor(this, R.color.sos_red))
-            .setContentTitle(getString(R.string.fall_detected_notification_title))
-            .setContentText(getString(R.string.fall_detected_notification_body))
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setOngoing(true)
-            .setAutoCancel(false)
-            .setFullScreenIntent(fullScreenPendingIntent, true)
-            .setContentIntent(fullScreenPendingIntent)
-            .addAction(
-                R.drawable.ic_sos_notification,
-                getString(R.string.patient_sos_send_now),
-                sendNowPendingIntent
+            _alertUiState.value = FallAlertUiState.Countdown(
+                patientName = patientNameSnapshot,
+                secondsRemaining = FALL_COUNTDOWN_SECONDS,
+                isAutonomous = autonomousSnapshot,
+                sosPhone = sosPhoneSnapshot
             )
-            .addAction(
-                R.drawable.ic_sos_notification,
-                getString(R.string.fall_detected_cancel_action),
-                cancelPendingIntent
-            )
-            .build()
-            .apply {
-                flags = flags or Notification.FLAG_INSISTENT
+
+            val fallActivityIntent = Intent(this, FallAlertActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
-        manager?.notify(NOTIFICATION_ID_FALL_ALERT, alertNotification)
+            val fullScreenPendingIntent = PendingIntent.getActivity(
+                this,
+                REQ_OPEN_FALL_ACTIVITY,
+                fallActivityIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val cancelPendingIntent = PendingIntent.getService(
+                this,
+                REQ_CANCEL_FALL,
+                Intent(this, FallDetectionService::class.java).apply { action = ACTION_CANCEL_FALL },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val sendNowPendingIntent = PendingIntent.getService(
+                this,
+                REQ_SEND_NOW,
+                Intent(this, FallDetectionService::class.java).apply { action = ACTION_SEND_NOW },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
 
-        try {
-            startActivity(fallActivityIntent)
-        } catch (_: Exception) {
-        }
+            val sendNowActionRes = if (autonomousSnapshot && sosPhoneSnapshot.isNotBlank()) {
+                R.string.patient_sos_call_send_now
+            } else {
+                R.string.patient_sos_send_now
+            }
 
-        fallCountdownJob = serviceScope.launch {
-            try {
-                for (remaining in FALL_COUNTDOWN_SECONDS downTo 1) {
-                    _alertUiState.value = FallAlertUiState.Countdown(
-                        patientName = patientNameSnapshot,
-                        secondsRemaining = remaining,
-                        isAutonomous = autonomousSnapshot,
-                        sosPhone = sosPhoneSnapshot
-                    )
-                    delay(1_000L)
-                }
-                dispatchFallSosAlert(
-                    patientIdSnapshot = patientIdSnapshot,
-                    patientNameSnapshot = patientNameSnapshot,
-                    autonomousSnapshot = autonomousSnapshot,
-                    sosPhoneSnapshot = sosPhoneSnapshot
+            val manager = getSystemService(NotificationManager::class.java)
+            val alertNotification = NotificationCompat.Builder(this, CHANNEL_ID_FALL_ALERT)
+                .setSmallIcon(R.drawable.ic_sos_notification)
+                .setColor(ContextCompat.getColor(this, R.color.sos_red))
+                .setContentTitle(getString(R.string.fall_detected_notification_title))
+                .setContentText(getString(R.string.fall_detected_notification_body))
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setFullScreenIntent(fullScreenPendingIntent, true)
+                .setContentIntent(fullScreenPendingIntent)
+                .addAction(
+                    R.drawable.ic_sos_notification,
+                    getString(sendNowActionRes),
+                    sendNowPendingIntent
                 )
-            } finally {
-                releaseFallWakeLock()
+                .addAction(
+                    R.drawable.ic_sos_notification,
+                    getString(R.string.fall_detected_cancel_action),
+                    cancelPendingIntent
+                )
+                .build()
+                .apply {
+                    flags = flags or Notification.FLAG_INSISTENT
+                }
+            manager?.notify(NOTIFICATION_ID_FALL_ALERT, alertNotification)
+
+            try {
+                startActivity(fallActivityIntent)
+            } catch (e: Exception) {
+                Log.d(TAG, "Direct FallAlertActivity launch deferred to FullScreenIntent", e)
+            }
+
+            fallCountdownJob = serviceScope.launch {
+                try {
+                    for (remaining in FALL_COUNTDOWN_SECONDS downTo 1) {
+                        _alertUiState.value = FallAlertUiState.Countdown(
+                            patientName = patientNameSnapshot,
+                            secondsRemaining = remaining,
+                            isAutonomous = autonomousSnapshot,
+                            sosPhone = sosPhoneSnapshot
+                        )
+                        delay(1_000L)
+                    }
+                    dispatchFallSosAlert(
+                        patientIdSnapshot = patientIdSnapshot,
+                        patientNameSnapshot = patientNameSnapshot,
+                        autonomousSnapshot = autonomousSnapshot,
+                        sosPhoneSnapshot = sosPhoneSnapshot
+                    )
+                } finally {
+                    releaseFallWakeLock()
+                }
             }
         }
     }
 
     private fun triggerImmediateFallDispatch() {
         val currentState = _alertUiState.value as? FallAlertUiState.Countdown ?: return
-        fallCountdownJob?.cancel()
-        fallCountdownJob = serviceScope.launch {
-            acquireFallWakeLock()
-            try {
-                if (activePatientId.isBlank()) {
-                    restorePatientMetadataIfNeeded()
+        synchronized(stateLock) {
+            fallCountdownJob?.cancel()
+            fallCountdownJob = serviceScope.launch {
+                acquireFallWakeLock()
+                try {
+                    if (activePatientId.isBlank()) {
+                        restorePatientMetadataIfNeeded()
+                    }
+                    val targetId = activePatientId
+                    if (targetId.isBlank()) {
+                        getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID_FALL_ALERT)
+                        _alertUiState.value = FallAlertUiState.Idle
+                        return@launch
+                    }
+                    dispatchFallSosAlert(
+                        patientIdSnapshot = targetId,
+                        patientNameSnapshot = currentState.patientName,
+                        autonomousSnapshot = currentState.isAutonomous,
+                        sosPhoneSnapshot = currentState.sosPhone
+                    )
+                } finally {
+                    releaseFallWakeLock()
                 }
-                val targetId = activePatientId
-                if (targetId.isBlank()) return@launch
-                dispatchFallSosAlert(
-                    patientIdSnapshot = targetId,
-                    patientNameSnapshot = currentState.patientName,
-                    autonomousSnapshot = currentState.isAutonomous,
-                    sosPhoneSnapshot = currentState.sosPhone
-                )
-            } finally {
-                releaseFallWakeLock()
             }
         }
     }
@@ -356,17 +394,22 @@ class FallDetectionService : Service(), SensorEventListener {
                 sosPhone = sosPhoneSnapshot
             )
 
-            // Hold the WakeLock briefly so PowerSync uploads the SOS row before CPU returns to sleep.
+            // Hold WakeLock briefly so PowerSync uploads the SOS row before CPU sleeps.
             val deadlineMs = System.currentTimeMillis() + SYNC_FLUSH_WAIT_MS
             while (System.currentTimeMillis() < deadlineMs && repo.hasPendingUploads()) {
                 delay(250L)
             }
 
+            val sentTextRes = if (autonomousSnapshot) {
+                R.string.patient_sos_sent_autonomous_title
+            } else {
+                R.string.patient_sos_sent_dependent_title
+            }
             val sentNotification = NotificationCompat.Builder(this, CHANNEL_ID_FALL_ALERT)
                 .setSmallIcon(R.drawable.ic_sos_notification)
                 .setColor(ContextCompat.getColor(this, R.color.sos_red))
                 .setContentTitle(getString(R.string.sos_default_title))
-                .setContentText(getString(R.string.patient_sos_sent_dependent_title))
+                .setContentText(getString(sentTextRes))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setSilent(true)
                 .setAutoCancel(true)
@@ -376,13 +419,16 @@ class FallDetectionService : Service(), SensorEventListener {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Failed to dispatch fall SOS alert", e)
+            _alertUiState.value = FallAlertUiState.Idle
         }
     }
 
     private fun cancelPendingFallAlert() {
-        fallCountdownJob?.cancel()
-        fallCountdownJob = null
-        releaseFallWakeLock()
+        synchronized(stateLock) {
+            fallCountdownJob?.cancel()
+            fallCountdownJob = null
+            releaseFallWakeLock()
+        }
         getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID_FALL_ALERT)
         _alertUiState.value = FallAlertUiState.Idle
     }
@@ -420,9 +466,11 @@ class FallDetectionService : Service(), SensorEventListener {
 
     private fun stopMonitoring() {
         cancelPendingFallAlert()
-        if (isSensorRegistered) {
-            sensorManager?.unregisterListener(this)
-            isSensorRegistered = false
+        synchronized(stateLock) {
+            if (isSensorRegistered) {
+                sensorManager?.unregisterListener(this)
+                isSensorRegistered = false
+            }
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
@@ -438,26 +486,12 @@ class FallDetectionService : Service(), SensorEventListener {
                 )
             )
         }
-        if (manager.getNotificationChannel(CHANNEL_ID_FALL_ALERT) == null) {
-            val soundUri =
-                "${ContentResolver.SCHEME_ANDROID_RESOURCE}://$packageName/${R.raw.sos_siren}".toUri()
-            val audioAttributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID_FALL_ALERT,
-                    getString(R.string.fall_alert_channel_name),
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                    enableVibration(true)
-                    vibrationPattern = SOS_VIBRATION_PATTERN
-                    setSound(soundUri, audioAttributes)
-                }
-            )
-        }
+        SosNotificationDefaults.ensureAlarmChannel(
+            context = this,
+            manager = manager,
+            channelId = CHANNEL_ID_FALL_ALERT,
+            channelName = getString(R.string.fall_alert_channel_name)
+        )
     }
 
     override fun onDestroy() {
@@ -493,7 +527,6 @@ class FallDetectionService : Service(), SensorEventListener {
         private const val FALL_COUNTDOWN_SECONDS = 10
         private const val WAKE_LOCK_TIMEOUT_MS = 30_000L
         private const val SYNC_FLUSH_WAIT_MS = 6_000L
-        private val SOS_VIBRATION_PATTERN = longArrayOf(0, 130, 70, 130, 70, 130, 250)
 
         fun start(
             context: Context,

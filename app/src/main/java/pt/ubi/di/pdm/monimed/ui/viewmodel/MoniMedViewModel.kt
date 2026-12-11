@@ -8,6 +8,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import co.touchlab.kermit.Logger
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -116,9 +117,8 @@ class MoniMedViewModel(
             CaregiverSettingsUi(
                 caregiverName = profile?.name.orEmpty(),
                 caregiverPhone = profile?.phone.orEmpty(),
-                caregiverCode = profile?.caregiverCode ?: "------",
-                fallDetectionEnabled = profile?.fallDetectionEnabled ?: true,
-                photoUri = profile?.photoUri
+                caregiverCode = profile?.caregiverCode.orEmpty(),
+                fallDetectionEnabled = profile?.fallDetectionEnabled ?: true
             )
         }.stateIn(
             scope = viewModelScope,
@@ -126,7 +126,7 @@ class MoniMedViewModel(
             initialValue = CaregiverSettingsUi(
                 caregiverName = "",
                 caregiverPhone = "",
-                caregiverCode = "------",
+                caregiverCode = "",
                 fallDetectionEnabled = true
             )
         )
@@ -137,8 +137,7 @@ class MoniMedViewModel(
                 name = profile?.name.orEmpty(),
                 phone = profile?.phone.orEmpty(),
                 sosPhone = profile?.sosPhone.orEmpty(),
-                fallDetectionEnabled = profile?.fallDetectionEnabled ?: true,
-                photoUri = profile?.photoUri
+                fallDetectionEnabled = profile?.fallDetectionEnabled ?: true
             )
         }.stateIn(
             scope = viewModelScope,
@@ -282,8 +281,7 @@ class MoniMedViewModel(
                         infoMessage = UiText.StringResource(R.string.auth_info_otp_sent),
                         pendingOtp = PendingOtpChallenge(
                             phoneE164 = normalizedPhone,
-                            isAutonomous = isAutonomous,
-                            isRegistration = false
+                            isAutonomous = isAutonomous
                         )
                     )
                 }.onFailure { error ->
@@ -345,7 +343,6 @@ class MoniMedViewModel(
                         pendingOtp = PendingOtpChallenge(
                             phoneE164 = normalizedPhone,
                             isAutonomous = isAutonomous,
-                            isRegistration = true,
                             name = trimmedName,
                             sosPhone = normalizedSos.orEmpty()
                         )
@@ -411,20 +408,27 @@ class MoniMedViewModel(
 
     fun resendOtpCode() {
         val challenge = _authState.value.pendingOtp ?: return
-        viewModelScope.launch {
-            _authState.value = _authState.value.copy(isLoading = true, errorMessage = null, infoMessage = null)
-            suspendRunCatching {
-                repository.resendPhoneOtp(challenge.phoneE164)
-            }.onSuccess {
-                _authState.value = _authState.value.copy(
-                    isLoading = false,
-                    infoMessage = UiText.StringResource(R.string.auth_info_otp_resent)
-                )
-            }.onFailure { error ->
-                _authState.value = _authState.value.copy(
-                    isLoading = false,
-                    errorMessage = mapAuthFailureToUiText(error, R.string.auth_error_otp_send_generic)
-                )
+        activeAuthJob?.cancel()
+        activeAuthJob = viewModelScope.launch {
+            isAuthTransitionInProgress.value = true
+            try {
+                activeSignOutJob?.join()
+                _authState.value = _authState.value.copy(isLoading = true, errorMessage = null, infoMessage = null)
+                suspendRunCatching {
+                    repository.resendPhoneOtp(challenge.phoneE164)
+                }.onSuccess {
+                    _authState.value = _authState.value.copy(
+                        isLoading = false,
+                        infoMessage = UiText.StringResource(R.string.auth_info_otp_resent)
+                    )
+                }.onFailure { error ->
+                    _authState.value = _authState.value.copy(
+                        isLoading = false,
+                        errorMessage = mapAuthFailureToUiText(error, R.string.auth_error_otp_send_generic)
+                    )
+                }
+            } finally {
+                isAuthTransitionInProgress.value = false
             }
         }
     }
@@ -549,9 +553,13 @@ class MoniMedViewModel(
         }
     }
 
-    fun toggleMedicationTaken(medication: MedicationUi) {
+    fun toggleMedicationTaken(medication: MedicationUi, slot: String? = null) {
         launchSafely {
-            repository.toggleMedicationTaken(medication, currentDateFlow.value)
+            repository.toggleMedicationTaken(
+                medication = medication,
+                slot = slot,
+                doseDate = currentDateFlow.value
+            )
         }
     }
 
@@ -599,11 +607,13 @@ class MoniMedViewModel(
                 block()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                vmLogger.w(e) { "ViewModel background action failed" }
             }
         }
 
     companion object {
+        private val vmLogger = Logger.withTag("MoniMedVM")
         private const val KEY_CURRENT_DATE = "current_date"
         private const val KEY_EXPLICIT_SIGN_OUT = "explicit_sign_out"
 

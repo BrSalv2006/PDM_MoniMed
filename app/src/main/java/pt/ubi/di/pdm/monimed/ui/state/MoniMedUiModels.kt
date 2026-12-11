@@ -14,8 +14,7 @@ data class PatientUi(
     val address: String,
     val phone: String,
     val patientCode: String? = null,
-    val fallDetectionEnabled: Boolean = true,
-    val photoUri: String? = null
+    val fallDetectionEnabled: Boolean = true
 )
 
 data class MedicationUi(
@@ -26,7 +25,6 @@ data class MedicationUi(
     val schedules: List<String>,
     val currentStock: Int,
     val minimumStock: Int,
-    val photoUri: String? = null,
     val isActive: Boolean = true,
     val takenToday: Boolean = false,
     val takenSlotsToday: Set<String> = emptySet()
@@ -93,14 +91,13 @@ data class CaregiverSettingsUi(
     val caregiverName: String,
     val caregiverPhone: String,
     val caregiverCode: String,
-    val fallDetectionEnabled: Boolean,
-    val photoUri: String? = null
+    val fallDetectionEnabled: Boolean
 ) {
     val formattedCode: String
-        get() = if (caregiverCode.length == 6) {
+        get() = if (caregiverCode.length == 6 && caregiverCode.all { it.isDigit() }) {
             "${caregiverCode.substring(0, 3)} ${caregiverCode.substring(3, 6)}"
         } else {
-            caregiverCode
+            ""
         }
 }
 
@@ -108,8 +105,7 @@ data class AutonomousProfileUi(
     val name: String,
     val phone: String,
     val sosPhone: String,
-    val fallDetectionEnabled: Boolean = true,
-    val photoUri: String? = null
+    val fallDetectionEnabled: Boolean = true
 )
 
 enum class ActiveSessionRole {
@@ -122,7 +118,6 @@ enum class ActiveSessionRole {
 data class PendingOtpChallenge(
     val phoneE164: String,
     val isAutonomous: Boolean,
-    val isRegistration: Boolean,
     val name: String = "",
     val sosPhone: String = ""
 )

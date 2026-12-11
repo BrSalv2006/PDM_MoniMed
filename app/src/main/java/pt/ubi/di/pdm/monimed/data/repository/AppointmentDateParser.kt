@@ -5,7 +5,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val PT_LOCALE: Locale = Locale.forLanguageTag("pt-PT")
+internal val PT_LOCALE: Locale = Locale.forLanguageTag("pt-PT")
 private val SHORT_DATE_OUTPUT_FORMATTER = DateTimeFormatter.ofPattern("dd MMM", PT_LOCALE)
 private val SHORT_DATE_INPUT_FORMATTERS = listOf(
     DateTimeFormatter.ofPattern("d/M/yyyy", Locale.ROOT),

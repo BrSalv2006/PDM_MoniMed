@@ -93,11 +93,11 @@ class SosAlertActivity : ComponentActivity() {
     }
 
     private fun updatePayloadFromIntent(intent: Intent?) {
-        val patientName = intent?.getStringExtra(EXTRA_PATIENT_NAME)
+        val patientName = intent?.getStringExtra(EXTRA_PATIENT_NAME)?.takeIf { it.isNotBlank() }
             ?: getString(R.string.label_patient_default)
-        val description = intent?.getStringExtra(EXTRA_DESCRIPTION)
+        val description = intent?.getStringExtra(EXTRA_DESCRIPTION)?.takeIf { it.isNotBlank() }
             ?: getString(R.string.sos_default_description, patientName)
-        val timeLabel = intent?.getStringExtra(EXTRA_TIME_LABEL)
+        val timeLabel = intent?.getStringExtra(EXTRA_TIME_LABEL)?.takeIf { it.isNotBlank() }
             ?: getString(R.string.sos_default_time_now)
         val notificationId = intent?.getIntExtra(EXTRA_NOTIFICATION_ID, NO_NOTIFICATION_ID)
             ?: NO_NOTIFICATION_ID
@@ -105,9 +105,9 @@ class SosAlertActivity : ComponentActivity() {
     }
 
     private data class SosAlertPayload(
-        val patientName: String? = null,
-        val description: String? = null,
-        val timeLabel: String? = null,
+        val patientName: String = "",
+        val description: String = "",
+        val timeLabel: String = "",
         val notificationId: Int = NO_NOTIFICATION_ID
     )
 
@@ -122,15 +122,17 @@ class SosAlertActivity : ComponentActivity() {
 
 @Composable
 private fun SosWakeContent(
-    patientName: String?,
-    description: String?,
-    timeLabel: String?,
+    patientName: String,
+    description: String,
+    timeLabel: String,
     onOpenApp: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val resolvedPatientName = patientName ?: stringResource(R.string.label_patient_default)
-    val resolvedDescription = description ?: stringResource(R.string.sos_default_description, resolvedPatientName)
-    val resolvedTimeLabel = timeLabel ?: stringResource(R.string.sos_default_time_now)
+    val resolvedPatientName = patientName.ifBlank { stringResource(R.string.label_patient_default) }
+    val resolvedDescription = description.ifBlank {
+        stringResource(R.string.sos_default_description, resolvedPatientName)
+    }
+    val resolvedTimeLabel = timeLabel.ifBlank { stringResource(R.string.sos_default_time_now) }
 
     Column(
         modifier = Modifier

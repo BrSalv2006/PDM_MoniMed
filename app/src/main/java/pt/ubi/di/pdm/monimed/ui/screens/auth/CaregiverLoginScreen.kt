@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.ui.components.AuthMessageBanners
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
@@ -133,13 +134,7 @@ fun CaregiverLoginScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = stringResource(
-                    if (isAutonomous) {
-                        R.string.login_subtitle_autonomous
-                    } else {
-                        R.string.login_subtitle_caregiver
-                    }
-                ),
+                text = stringResource(R.string.login_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -170,25 +165,10 @@ fun CaregiverLoginScreen(
                     .semantics { contentType = ContentType.PhoneNumber }
             )
 
-            if (!infoMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = infoMessage,
-                    color = statusColors.success,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            if (!errorMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = errorMessage,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center
-                )
-            }
+            AuthMessageBanners(
+                infoMessage = infoMessage,
+                errorMessage = errorMessage
+            )
 
             Spacer(modifier = Modifier.height(24.dp))
 

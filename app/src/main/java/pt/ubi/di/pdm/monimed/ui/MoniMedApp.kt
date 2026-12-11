@@ -26,6 +26,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import androidx.savedstate.serialization.SavedStateConfiguration
+import co.touchlab.kermit.Logger
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
@@ -48,6 +49,8 @@ import pt.ubi.di.pdm.monimed.ui.screens.patient.PatientMedicationsScreen
 import pt.ubi.di.pdm.monimed.ui.screens.patient.PatientSosScreen
 import pt.ubi.di.pdm.monimed.ui.state.ActiveSessionRole
 import pt.ubi.di.pdm.monimed.ui.viewmodel.MoniMedViewModel
+
+private val appLogger = Logger.withTag("MoniMedApp")
 
 private sealed interface AuthRoute : NavKey {
     @Serializable
@@ -158,6 +161,26 @@ fun MoniMedApp(
         }
     }
 
+    fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPromptedThisSession) {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPermission) {
+                notificationPromptedThisSession = true
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    fun popAuthRoute() {
+        viewModel.clearAuthMessages()
+        if (authBackStack.size > 1) {
+            authBackStack.removeAt(authBackStack.lastIndex)
+        }
+    }
+
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshCurrentDate()
         if (activeSessionRole == ActiveSessionRole.CAREGIVER) {
@@ -176,16 +199,7 @@ fun MoniMedApp(
             ActiveSessionRole.CAREGIVER -> {
                 authBackStack.clear()
                 authBackStack.add(AuthRoute.RoleSelection)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPromptedThisSession) {
-                    val hasPermission = ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (!hasPermission) {
-                        notificationPromptedThisSession = true
-                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                }
+                requestNotificationPermissionIfNeeded()
             }
 
             ActiveSessionRole.DEPENDENT_PATIENT,
@@ -219,16 +233,7 @@ fun MoniMedApp(
         monitorSosPhone
     ) {
         if (monitorTarget != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPromptedThisSession) {
-                val hasPermission = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
-                if (!hasPermission) {
-                    notificationPromptedThisSession = true
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }
+            requestNotificationPermissionIfNeeded()
             try {
                 FallDetectionService.start(
                     context = context,
@@ -237,12 +242,14 @@ fun MoniMedApp(
                     isAutonomous = isAutonomousMonitor,
                     sosPhone = monitorSosPhone
                 )
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                appLogger.w(e) { "Unable to start fall detection service" }
             }
         } else {
             try {
                 FallDetectionService.stop(context)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                appLogger.w(e) { "Unable to stop fall detection service" }
             }
         }
     }
@@ -303,12 +310,7 @@ fun MoniMedApp(
                             isLoading = authState.isLoading,
                             errorMessage = errorMessageText,
                             onConfirmCode = viewModel::linkPatientWithCode,
-                            onNavigateBack = {
-                                viewModel.clearAuthMessages()
-                                if (authBackStack.size > 1) {
-                                    authBackStack.removeAt(authBackStack.lastIndex)
-                                }
-                            }
+                            onNavigateBack = ::popAuthRoute
                         )
                     }
 
@@ -325,12 +327,7 @@ fun MoniMedApp(
                                 viewModel.clearAuthMessages()
                                 authBackStack.add(AuthRoute.Register(isAutonomous = route.isAutonomous))
                             },
-                            onNavigateBack = {
-                                viewModel.clearAuthMessages()
-                                if (authBackStack.size > 1) {
-                                    authBackStack.removeAt(authBackStack.lastIndex)
-                                }
-                            }
+                            onNavigateBack = ::popAuthRoute
                         )
                     }
 
@@ -347,12 +344,7 @@ fun MoniMedApp(
                                     isAutonomous = route.isAutonomous
                                 )
                             },
-                            onNavigateBack = {
-                                viewModel.clearAuthMessages()
-                                if (authBackStack.size > 1) {
-                                    authBackStack.removeAt(authBackStack.lastIndex)
-                                }
-                            }
+                            onNavigateBack = ::popAuthRoute
                         )
                     }
 
@@ -466,7 +458,6 @@ fun MoniMedApp(
                             patientName = activePatientName,
                             isAutonomous = isAutonomous,
                             autonomousSosPhone = autonomousProfile.sosPhone,
-                            autonomousFallDetectionEnabled = autonomousProfile.fallDetectionEnabled,
                             fallDetectionEnabled = if (isAutonomous) {
                                 autonomousProfile.fallDetectionEnabled
                             } else {
@@ -498,7 +489,7 @@ fun MoniMedApp(
                     entry<PatientRoute.Medications> {
                         PatientMedicationsScreen(
                             medications = patientMeds,
-                            onToggleTaken = viewModel::toggleMedicationTaken,
+                            onToggleTaken = { med, slot -> viewModel.toggleMedicationTaken(med, slot) },
                             onAddMedication = if (isAutonomous && patientId != null) {
                                 { patientBackStack.add(PatientRoute.AutonomousEditMedication(null)) }
                             } else {

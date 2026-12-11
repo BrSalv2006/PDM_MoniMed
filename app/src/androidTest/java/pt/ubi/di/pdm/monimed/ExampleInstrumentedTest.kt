@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -31,10 +32,11 @@ class ExampleInstrumentedTest {
             }
         }
 
-        composeRule.onNodeWithText("MoniMed").assertIsDisplayed()
-        composeRule.onNodeWithText("Utente Dependente").assertIsDisplayed()
-        composeRule.onNodeWithText("Utente Autónomo").assertIsDisplayed()
-        composeRule.onNodeWithText("Cuidador / Familiar")
+        val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        composeRule.onNodeWithText(res.getString(R.string.app_name)).assertIsDisplayed()
+        composeRule.onNodeWithText(res.getString(R.string.role_dependent_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(res.getString(R.string.role_autonomous_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(res.getString(R.string.role_caregiver_title))
             .assertIsDisplayed()
             .performClick()
 

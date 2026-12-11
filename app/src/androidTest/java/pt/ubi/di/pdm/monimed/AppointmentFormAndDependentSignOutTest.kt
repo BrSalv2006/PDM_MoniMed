@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,6 +20,8 @@ import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.screens.caregiver.CaregiverPatientsScreen
 import pt.ubi.di.pdm.monimed.ui.screens.common.AppointmentFormScreen
 import pt.ubi.di.pdm.monimed.ui.screens.patient.PatientHomeScreen
+import pt.ubi.di.pdm.monimed.ui.screens.patient.PatientMedicationsScreen
+import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientSummaryUi
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
@@ -41,31 +44,53 @@ class AppointmentFormAndDependentSignOutTest {
             }
         }
 
-        composeRule.onNodeWithContentDescription("Data: Selecionar data")
+        val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        composeRule.onNodeWithContentDescription(
+            res.getString(
+                R.string.appointment_form_picker_value_cd,
+                res.getString(R.string.appointment_form_date_label),
+                res.getString(R.string.appointment_form_date_placeholder)
+            )
+        )
             .assertIsDisplayed()
             .performClick()
-        composeRule.onNodeWithText("Confirmar")
+        composeRule.onNodeWithText(res.getString(R.string.action_confirm))
             .assertIsDisplayed()
             .performClick()
 
-        composeRule.onNodeWithContentDescription("Horário: Selecionar hora no relógio")
+        composeRule.onNodeWithContentDescription(
+            res.getString(
+                R.string.appointment_form_picker_value_cd,
+                res.getString(R.string.appointment_form_time_label),
+                res.getString(R.string.appointment_form_time_placeholder)
+            )
+        )
             .assertIsDisplayed()
             .performClick()
-        composeRule.onNodeWithText("Selecionar hora da consulta").assertIsDisplayed()
-        composeRule.onNodeWithText("Confirmar")
+        composeRule.onNodeWithText(res.getString(R.string.appointment_form_select_time)).assertIsDisplayed()
+        composeRule.onNodeWithText(res.getString(R.string.action_confirm))
             .assertIsDisplayed()
             .performClick()
 
-        composeRule.onNodeWithContentDescription("Horário: 10:00").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(
+            res.getString(
+                R.string.appointment_form_picker_value_cd,
+                res.getString(R.string.appointment_form_time_label),
+                "10:00"
+            )
+        ).assertIsDisplayed()
     }
 
     @Test
     fun dependentPatientHome_signOutIsHiddenBehindCaregiverPinGate() {
+        val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val patientName = PreviewFixtures.patients.first().name
+        val greeting = res.getString(R.string.label_greeting, patientName)
         var signedOut = false
         composeRule.setContent {
             MoniMedTheme {
                 PatientHomeScreen(
-                    patientName = "Sr. João",
+                    patientName = patientName,
                     isAutonomous = false,
                     dependentPairingCode = "482910",
                     medications = emptyList(),
@@ -81,26 +106,33 @@ class AppointmentFormAndDependentSignOutTest {
             }
         }
 
-        composeRule.onNodeWithContentDescription("Terminar Sessão").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(res.getString(R.string.settings_sign_out_button))
+            .assertDoesNotExist()
 
-        composeRule.onNodeWithText("Olá, Sr. João")
+        composeRule.onNodeWithText(greeting)
             .performTouchInput { longClick() }
-        composeRule.onNodeWithText("Área do Cuidador").assertIsDisplayed()
+        composeRule.onNodeWithText(res.getString(R.string.dependent_caregiver_unlock_title))
+            .assertIsDisplayed()
 
-        composeRule.onNodeWithText("Ex: 482910").performTextInput("000000")
-        composeRule.onNodeWithText("Desvincular").performClick()
-        composeRule.onNodeWithText("PIN inválido. Verifique o código de 6 dígitos no telemóvel do cuidador.")
+        composeRule.onNodeWithText(res.getString(R.string.pin_input_placeholder))
+            .performTextInput("000000")
+        composeRule.onNodeWithText(res.getString(R.string.dependent_caregiver_unlock_confirm))
+            .performClick()
+        composeRule.onNodeWithText(res.getString(R.string.dependent_caregiver_unlock_invalid_pin))
             .assertIsDisplayed()
         assertFalse(signedOut)
 
-        composeRule.onNodeWithText("Cancelar").performClick()
-        composeRule.onNodeWithText("Olá, Sr. João")
+        composeRule.onNodeWithText(res.getString(R.string.action_cancel)).performClick()
+        composeRule.onNodeWithText(greeting)
             .performTouchInput { longClick() }
-        composeRule.onNodeWithText("Ex: 482910").performTextInput("482910")
-        composeRule.onNodeWithText("Desvincular").performClick()
+        composeRule.onNodeWithText(res.getString(R.string.pin_input_placeholder))
+            .performTextInput("482910")
+        composeRule.onNodeWithText(res.getString(R.string.dependent_caregiver_unlock_confirm))
+            .performClick()
 
-        composeRule.onNodeWithText("Mudar de conta?").assertIsDisplayed()
-        composeRule.onNodeWithText("Sair mesmo assim")
+        composeRule.onNodeWithText(res.getString(R.string.patient_switch_account_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(res.getString(R.string.patient_switch_account_confirm_button))
             .assertIsDisplayed()
             .performClick()
 
@@ -109,6 +141,7 @@ class AppointmentFormAndDependentSignOutTest {
 
     @Test
     fun caregiverPatients_deleteButtonRequiresConfirmationDialog() {
+        val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
         var deletedPatientId: String? = null
         val patient = PreviewFixtures.patients.first()
         composeRule.setContent {
@@ -123,11 +156,46 @@ class AppointmentFormAndDependentSignOutTest {
             }
         }
 
-        composeRule.onNodeWithContentDescription("Remover utente").performClick()
-        composeRule.onNodeWithText("Remover utente?").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(res.getString(R.string.patients_remove_cd)).performClick()
+        composeRule.onNodeWithText(res.getString(R.string.patients_delete_dialog_title)).assertIsDisplayed()
         assertEquals(null, deletedPatientId)
 
-        composeRule.onNodeWithText("Remover").performClick()
+        composeRule.onNodeWithText(res.getString(R.string.patients_delete_confirm_button)).performClick()
         assertEquals(patient.id, deletedPatientId)
+    }
+
+    @Test
+    fun patientMedications_multiScheduleTogglesSingleSlotAtATime() {
+        val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        var clickedSlot: String? = null
+        val med = MedicationUi(
+            id = "med-test-1",
+            patientId = "pat-1",
+            name = "Metformina",
+            dosage = "500mg",
+            schedules = listOf("08:00", "20:00"),
+            currentStock = 10,
+            minimumStock = 2,
+            takenToday = false,
+            takenSlotsToday = emptySet()
+        )
+        composeRule.setContent {
+            MoniMedTheme {
+                PatientMedicationsScreen(
+                    medications = listOf(med),
+                    onToggleTaken = { _, slot -> clickedSlot = slot },
+                    onOpenSos = {},
+                    onNavigateBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription(res.getString(R.string.patient_meds_slot_pending_cd, "20:00"))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(res.getString(R.string.patient_meds_mark_slot_taken, "08:00"))
+            .assertIsDisplayed()
+            .performClick()
+
+        assertEquals("08:00", clickedSlot)
     }
 }

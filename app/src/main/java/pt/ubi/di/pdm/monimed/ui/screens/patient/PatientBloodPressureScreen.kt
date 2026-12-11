@@ -55,8 +55,8 @@ import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.ui.components.SosEmergencyBottomBar
 import pt.ubi.di.pdm.monimed.ui.components.digitsOnlyTransformation
+import pt.ubi.di.pdm.monimed.ui.components.statusColor
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
-import pt.ubi.di.pdm.monimed.ui.state.BloodPressureStatus
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureUi
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
@@ -90,12 +90,11 @@ fun PatientBloodPressureScreen(
     val canSave = systolic != null && diastolic != null && systolic in 40..280 && diastolic in 30..200
 
     fun submit() {
-        if (systolic != null && diastolic != null && systolic in 40..280 && diastolic in 30..200) {
-            onRecordBloodPressure(systolic, diastolic)
-            systolicState.clearText()
-            diastolicState.clearText()
-            savedMessage = true
-        }
+        if (!canSave) return
+        onRecordBloodPressure(systolic, diastolic)
+        systolicState.clearText()
+        diastolicState.clearText()
+        savedMessage = true
     }
 
     Scaffold(
@@ -135,12 +134,7 @@ fun PatientBloodPressureScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             if (latestRecord != null) {
-                val statusColor = when (latestRecord.status) {
-                    BloodPressureStatus.LOW -> statusColors.low
-                    BloodPressureStatus.NORMAL -> statusColors.success
-                    BloodPressureStatus.ELEVATED -> statusColors.warning
-                    BloodPressureStatus.HIGH -> statusColors.sos
-                }
+                val statusColor = latestRecord.status.statusColor()
 
                 Card(
                     modifier = Modifier

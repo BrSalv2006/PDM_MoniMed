@@ -430,6 +430,75 @@ class MoniMedAuthAndViewModelTest {
         collectJob.cancel()
     }
 
+    @Test
+    fun `toggleMedicationTaken marks and undoes strictly one scheduled slot at a time`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend()
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+        val viewModel = MoniMedViewModel(repo, SavedStateHandle())
+        val collectJob = launchCollecting(viewModel.medications)
+
+        val today = java.time.LocalDate.now().toString()
+        val multiMed = MedicationEntity(
+            id = "med-multi-1",
+            patientId = "pat-1",
+            name = "Metformina",
+            dosage = "500mg",
+            schedules = listOf("08:00", "20:00"),
+            currentStock = 10,
+            minimumStock = 2
+        )
+        fakeDb.medicationsFlow.value = listOf(multiMed)
+        advanceUntilIdle()
+
+        val initialUi = viewModel.medications.value.single()
+        assertFalse(initialUi.takenToday)
+        assertTrue(initialUi.takenSlotsToday.isEmpty())
+
+        // Marking 08:00 marks only 08:00 and leaves 20:00 pending
+        viewModel.toggleMedicationTaken(initialUi, slot = "08:00")
+        advanceUntilIdle()
+        val afterFirstSlot = viewModel.medications.value.single()
+        assertEquals(setOf("08:00"), afterFirstSlot.takenSlotsToday)
+        assertFalse(afterFirstSlot.takenToday)
+
+        // Marking 20:00 completes today's doses
+        viewModel.toggleMedicationTaken(afterFirstSlot, slot = "20:00")
+        advanceUntilIdle()
+        val afterSecondSlot = viewModel.medications.value.single()
+        assertEquals(setOf("08:00", "20:00"), afterSecondSlot.takenSlotsToday)
+        assertTrue(afterSecondSlot.takenToday)
+
+        // Undoing 08:00 leaves 20:00 still taken on the same date
+        viewModel.toggleMedicationTaken(afterSecondSlot, slot = "08:00")
+        advanceUntilIdle()
+        val afterUndoFirst = viewModel.medications.value.single()
+        assertEquals(setOf("20:00"), afterUndoFirst.takenSlotsToday)
+        assertFalse(afterUndoFirst.takenToday)
+        assertEquals(2, fakeDb.dosesFlow.value.count { it.doseDate == today })
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `resendOtpCode shows info banner without leaving loading stuck`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend()
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+        val viewModel = MoniMedViewModel(repo, SavedStateHandle())
+
+        viewModel.requestLoginOtp("912 345 678", isAutonomous = false)
+        advanceUntilIdle()
+        viewModel.resendOtpCode()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.authState.value.isLoading)
+        assertEquals(
+            UiText.StringResource(R.string.auth_info_otp_resent),
+            viewModel.authState.value.infoMessage
+        )
+    }
+
     private fun TestScope.launchCollecting(flow: Flow<*>) = backgroundScope.launch {
         flow.collect()
     }
@@ -599,7 +668,6 @@ private class FakeMoniMedBackend : MoniMedBackend {
 
     override suspend fun resendPhoneOtp(e164Phone: String) {}
     override suspend fun fetchRemoteProfile(userId: String): UserProfileEntity? = remoteProfileToReturn
-    override suspend fun fetchRemotePatient(patientId: String): PatientEntity? = null
     override suspend fun hasRemotePatient(caregiverId: String): Boolean = false
     override suspend fun updateRemoteFcmToken(userId: String, token: String) {}
     override suspend fun clearRemoteFcmToken(userId: String) {}

@@ -25,6 +25,7 @@
     <string name="action_add">Adicionar</string>
     <string name="action_edit">Editar</string>
     <string name="action_delete">Eliminar</string>
+    <string name="common_summary_pair">%1$s · %2$s</string>
     <string name="label_patient_default">Utente</string>
     <string name="role_caregiver_default">Cuidador</string>
     <string name="label_greeting">Olá, %1$s</string>
@@ -68,8 +69,7 @@
     <string name="login_title_autonomous">Conta Utente Autónomo</string>
     <string name="login_title_caregiver">Conta de Cuidador</string>
     <string name="login_heading">Entrar sem palavra-passe</string>
-    <string name="login_subtitle_autonomous">Introduza o seu telemóvel para receber um código SMS de acesso.</string>
-    <string name="login_subtitle_caregiver">Introduza o seu telemóvel para receber um código SMS de acesso.</string>
+    <string name="login_subtitle">Introduza o seu telemóvel para receber um código SMS de acesso.</string>
     <string name="login_submit_button">RECEBER CÓDIGO SMS</string>
     <string name="login_create_account_button">Criar Nova Conta</string>
 
@@ -164,7 +164,6 @@
         <item quantity="one">%1$d alerta</item>
         <item quantity="other">%1$d alertas</item>
     </plurals>
-    <string name="patients_med_alert_counts">%1$s · %2$s</string>
     <string name="patients_pin_label">PIN do utente: %1$s</string>
     <string name="patients_copy_pin_cd">Copiar PIN</string>
     <string name="patients_new_pin_button">Novo PIN</string>
@@ -258,6 +257,7 @@
     <string name="settings_reauth_banner">Sincronização na nuvem em pausa. Os seus dados locais estão seguros; termine e inicie sessão com rede quando quiser retomar.</string>
     <string name="settings_no_phone">Sem telemóvel registado</string>
     <string name="settings_pin_title">Código de Ligação (PIN)</string>
+    <string name="settings_pin_placeholder">------</string>
     <string name="settings_pin_hint">Partilhe este código com o telemóvel do utente.</string>
     <string name="settings_fsi_title">Alertas SOS no Ecrã Bloqueado</string>
     <string name="settings_fsi_description">Ative a permissão de ecrã inteiro para que o alerta SOS apareça imediatamente mesmo com o telemóvel bloqueado.</string>
@@ -297,7 +297,6 @@
         <item quantity="one">%1$d por tomar hoje</item>
         <item quantity="other">%1$d por tomar hoje</item>
     </plurals>
-    <string name="patient_my_meds_subtitle">%1$s · %2$s</string>
     <string name="patient_bp_last_summary">Última: %1$d/%2$d mmHg (%3$s)</string>
     <string name="patient_bp_record_today">Registar medição de hoje</string>
     <string name="patient_my_appointments_title">As Minhas Consultas</string>
@@ -309,6 +308,9 @@
     <string name="patient_meds_schedules">Horários: %1$s</string>
     <string name="patient_meds_taken_undo">TOMADO HOJE (desfazer)</string>
     <string name="patient_meds_mark_taken">REGISTAR TOMA</string>
+    <string name="patient_meds_mark_slot_taken">REGISTAR TOMA · %1$s</string>
+    <string name="patient_meds_slot_taken_cd">Toma das %1$s registada</string>
+    <string name="patient_meds_slot_pending_cd">Registar toma das %1$s</string>
 
     <string name="patient_bp_screen_title">Registar Tensão Arterial</string>
     <string name="patient_bp_last_label">Última medição</string>

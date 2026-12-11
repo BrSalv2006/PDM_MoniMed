@@ -49,4 +49,34 @@ class FallDetectorTest {
         assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 10_900L))
         assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 12_500L))
     }
+
+    @Test
+    fun `detects cushioned human fall with brief post-impact settle before stillness`() {
+        val detector = FallDetector()
+        // Soft body-cushioned dip (~6.0 m/s^2) followed by moderate impact (~20.5 m/s^2)
+        assertFalse(detector.onAccelerometerSample(0.3f, 0.4f, 5.95f, 1_000L))
+        assertFalse(detector.onAccelerometerSample(8.0f, 10.0f, 16.0f, 1_300L))
+        // 2 brief settling twitches (>3.5 m/s^2 diff from 1G) stay within tolerance
+        assertFalse(detector.onAccelerometerSample(0f, 0f, 13.8f, 1_850L))
+        assertFalse(detector.onAccelerometerSample(0f, 0f, 5.5f, 1_900L))
+        // Sustained stillness for >= 1.4s confirms fall
+        assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 1_950L))
+        assertTrue(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 3_400L))
+    }
+
+    @Test
+    fun `sustained user movement after impact cancels fall even after brief settle`() {
+        val detector = FallDetector()
+        assertFalse(detector.onAccelerometerSample(0.3f, 0.4f, 5.95f, 1_000L))
+        assertFalse(detector.onAccelerometerSample(8.0f, 10.0f, 16.0f, 1_300L))
+        assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 1_850L))
+        // 4 consecutive active motion samples reset detector to IDLE
+        assertFalse(detector.onAccelerometerSample(0f, 0f, 15.0f, 1_950L))
+        assertFalse(detector.onAccelerometerSample(0f, 0f, 15.0f, 2_000L))
+        assertFalse(detector.onAccelerometerSample(0f, 0f, 15.0f, 2_050L))
+        assertFalse(detector.onAccelerometerSample(0f, 0f, 15.0f, 2_100L))
+        // Subsequent stillness should not fire without a new impact
+        assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 2_150L))
+        assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 4_000L))
+    }
 }

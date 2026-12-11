@@ -4,17 +4,19 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * Pure accelerometer fall-detection state machine using three sequential criteria:
- * free-fall (or strong shock), high-G impact peak, and brief post-impact stillness.
+ * Pure accelerometer fall-detection state machine calibrated for real-world body falls:
+ * weightlessness/drop dip (or sharp impact peak), cushioned impact spike, and brief post-impact stillness
+ * tolerant of minor body settling before cancelling only on sustained motion.
  */
 class FallDetector(
-    private val freeFallThresholdMs2: Float = 4.2f,
-    private val impactThresholdMs2: Float = 24.5f,
-    private val directImpactThresholdMs2: Float = 29.5f,
-    private val freeFallWindowMs: Long = 700L,
-    private val settleDurationMs: Long = 400L,
-    private val stillnessDurationMs: Long = 1_500L,
-    private val stillnessToleranceMs2: Float = 3.0f,
+    private val freeFallThresholdMs2: Float = 6.2f,
+    private val impactThresholdMs2: Float = 19.5f,
+    private val directImpactThresholdMs2: Float = 24.5f,
+    private val freeFallWindowMs: Long = 850L,
+    private val settleDurationMs: Long = 500L,
+    private val stillnessDurationMs: Long = 1_300L,
+    private val stillnessToleranceMs2: Float = 3.5f,
+    private val maxActiveMotionSamples: Int = 3,
     private val cooldownMs: Long = 30_000L
 ) {
     private enum class Phase {
@@ -26,15 +28,19 @@ class FallDetector(
     private var phase = Phase.IDLE
     private var freeFallStartedMs = 0L
     private var impactTimestampMs = 0L
+    private var stillnessStartedMs = 0L
     private var cooldownUntilMs = Long.MIN_VALUE
     private var stillnessSamples = 0
+    private var activeMotionSamples = 0
 
     fun reset() {
         phase = Phase.IDLE
         freeFallStartedMs = 0L
         impactTimestampMs = 0L
+        stillnessStartedMs = 0L
         cooldownUntilMs = Long.MIN_VALUE
         stillnessSamples = 0
+        activeMotionSamples = 0
     }
 
     /**
@@ -79,11 +85,19 @@ class FallDetector(
                     return false
                 }
                 if (abs(magnitude - GRAVITY_MS2) > stillnessToleranceMs2) {
-                    phase = Phase.IDLE
+                    activeMotionSamples++
+                    stillnessStartedMs = 0L
+                    stillnessSamples = 0
+                    if (activeMotionSamples > maxActiveMotionSamples) {
+                        phase = Phase.IDLE
+                    }
                     return false
                 }
+                if (stillnessStartedMs == 0L) {
+                    stillnessStartedMs = timestampMs
+                }
                 stillnessSamples++
-                if (elapsedSinceImpact >= settleDurationMs + stillnessDurationMs && stillnessSamples >= 2) {
+                if (timestampMs - stillnessStartedMs >= stillnessDurationMs && stillnessSamples >= 2) {
                     phase = Phase.IDLE
                     cooldownUntilMs = timestampMs + cooldownMs
                     true
@@ -97,7 +111,9 @@ class FallDetector(
     private fun enterStillnessMonitoring(timestampMs: Long) {
         phase = Phase.MONITORING_STILLNESS
         impactTimestampMs = timestampMs
+        stillnessStartedMs = 0L
         stillnessSamples = 0
+        activeMotionSamples = 0
     }
 
     private companion object {

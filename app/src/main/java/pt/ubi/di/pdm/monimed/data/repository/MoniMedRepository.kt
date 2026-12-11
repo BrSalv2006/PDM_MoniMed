@@ -1,5 +1,6 @@
 package pt.ubi.di.pdm.monimed.data.repository
 
+import co.touchlab.kermit.Logger
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -154,6 +155,7 @@ interface MoniMedRepositoryContract {
     )
     suspend fun toggleMedicationTaken(
         medication: MedicationUi,
+        slot: String? = null,
         doseDate: String = LocalDate.now().toString()
     )
     suspend fun saveAppointment(
@@ -176,8 +178,8 @@ class MoniMedRepository(
     private val backend: MoniMedBackend,
     private val formatSosAlert: (senderName: String, timeNow: String) -> SosAlertText = { senderName, timeNow ->
         SosAlertText(
-            title = "Alerta SOS acionado!",
-            description = "$senderName pediu ajuda de emergência.",
+            title = "SOS",
+            description = senderName,
             timeLabel = timeNow
         )
     }
@@ -185,13 +187,7 @@ class MoniMedRepository(
 
     constructor(
         syncManager: MoniMedSyncManager,
-        formatSosAlert: (senderName: String, timeNow: String) -> SosAlertText = { senderName, timeNow ->
-            SosAlertText(
-                title = "Alerta SOS acionado!",
-                description = "$senderName pediu ajuda de emergência.",
-                timeLabel = timeNow
-            )
-        }
+        formatSosAlert: (senderName: String, timeNow: String) -> SosAlertText
     ) : this(
         localStore = MoniMedLocalStore(syncManager.roomDb),
         backend = syncManager,
@@ -238,7 +234,8 @@ class MoniMedRepository(
                 backend.startSync(forceReconnect = forceReconnect)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                repoLogger.w(e) { "Failed to start PowerSync synchronization" }
             }
         }
     }
@@ -329,7 +326,9 @@ class MoniMedRepository(
     }
 
     override suspend fun linkDependentPatient(code: String): String {
-        if (localStore.userProfile.observeCurrentProfile().first() != null) {
+        val hasLocalProfile = localStore.userProfile.observeCurrentProfile().first() != null
+        val hasLocalPatients = localStore.patient.observeAll().first().isNotEmpty()
+        if (hasLocalProfile || hasLocalPatients) {
             backend.clearLocalDatabase()
             localStore.clearAll()
         }
@@ -494,10 +493,10 @@ class MoniMedRepository(
         doseDate: String
     ) {
         val nowIso = Instant.now().toString()
-        val localMeds = localStore.medication.observeAll().first()
+        val localMedsById = localStore.medication.observeAll().first().associateBy { it.id }
 
         for (medUi in medications) {
-            val medEntity = localMeds.firstOrNull { it.id == medUi.id } ?: continue
+            val medEntity = localMedsById[medUi.id] ?: continue
             localStore.dose.upsert(
                 DoseEntity(
                     id = DoseEntity.deterministicId(medEntity.id, doseDate, slot),
@@ -513,26 +512,33 @@ class MoniMedRepository(
         }
     }
 
-    override suspend fun toggleMedicationTaken(medication: MedicationUi, doseDate: String) {
+    override suspend fun toggleMedicationTaken(
+        medication: MedicationUi,
+        slot: String?,
+        doseDate: String
+    ) {
         val nowIso = Instant.now().toString()
         val medEntity = localStore.medication.getById(medication.id) ?: return
-        val newState = !medication.takenToday
-        val slots = medEntity.schedules.ifEmpty { listOf("08:00") }
-
-        for (slot in slots) {
-            localStore.dose.upsert(
-                DoseEntity(
-                    id = DoseEntity.deterministicId(medEntity.id, doseDate, slot),
-                    patientId = medEntity.patientId,
-                    medicationId = medEntity.id,
-                    doseDate = doseDate,
-                    scheduledTime = slot,
-                    taken = newState,
-                    takenAt = if (newState) nowIso else null,
-                    createdAt = nowIso
-                )
-            )
+        val slots = medEntity.schedules.ifEmpty { listOf(DEFAULT_DOSE_SLOT) }
+        val targetSlot = when {
+            slot != null -> slot
+            !medication.takenToday -> slots.firstOrNull { it !in medication.takenSlotsToday } ?: slots.first()
+            else -> slots.lastOrNull { it in medication.takenSlotsToday } ?: slots.last()
         }
+        val newState = targetSlot !in medication.takenSlotsToday
+
+        localStore.dose.upsert(
+            DoseEntity(
+                id = DoseEntity.deterministicId(medEntity.id, doseDate, targetSlot),
+                patientId = medEntity.patientId,
+                medicationId = medEntity.id,
+                doseDate = doseDate,
+                scheduledTime = targetSlot,
+                taken = newState,
+                takenAt = if (newState) nowIso else null,
+                createdAt = nowIso
+            )
+        )
     }
 
     override suspend fun saveAppointment(
@@ -668,14 +674,16 @@ class MoniMedRepository(
     }
 
     private fun generateSixDigitCode(): String =
-        (100_000 + SecureRandom().nextInt(900_000)).toString()
+        (100_000 + SECURE_RANDOM.nextInt(900_000)).toString()
 
     private companion object {
-        val PT_LOCALE: Locale = Locale.forLanguageTag("pt-PT")
+        val repoLogger = Logger.withTag("MoniMedRepo")
+        val SECURE_RANDOM = SecureRandom()
         val BP_DATE_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", PT_LOCALE)
         val SOS_TIME_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+        const val DEFAULT_DOSE_SLOT = "08:00"
         const val REMOTE_LOGOUT_CLEANUP_TIMEOUT_MS = 1_500L
     }
 }
@@ -687,8 +695,7 @@ internal fun PatientEntity.toUi(): PatientUi = PatientUi(
     address = address,
     phone = phone,
     patientCode = patientCode,
-    fallDetectionEnabled = fallDetectionEnabled,
-    photoUri = photoUri
+    fallDetectionEnabled = fallDetectionEnabled
 )
 
 internal fun MedicationEntity.toUi(dosesToday: List<DoseEntity> = emptyList()): MedicationUi {
@@ -710,7 +717,6 @@ internal fun MedicationEntity.toUi(dosesToday: List<DoseEntity> = emptyList()): 
         schedules = schedules,
         currentStock = currentStock,
         minimumStock = minimumStock,
-        photoUri = photoUri,
         isActive = isActive,
         takenToday = taken,
         takenSlotsToday = takenSlots

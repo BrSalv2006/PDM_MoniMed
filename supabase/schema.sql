@@ -505,7 +505,7 @@ begin
    where user_id = v_uid;
 
   if v_user_blocked_until is not null and v_user_blocked_until > now() then
-    raise exception 'Demasiadas tentativas. Tente novamente mais tarde.';
+    raise exception 'Demasiadas tentativas. Tente novamente mais tarde.' using errcode = 'P0429';
   end if;
 
   select blocked_until into v_global_blocked_until
@@ -513,7 +513,7 @@ begin
    where code = '__GLOBAL__';
 
   if v_global_blocked_until is not null and v_global_blocked_until > now() then
-    raise exception 'Demasiadas tentativas. Tente novamente mais tarde.';
+    raise exception 'Demasiadas tentativas. Tente novamente mais tarde.' using errcode = 'P0429';
   end if;
 
   if v_code ~ '^\d{6}$' then
@@ -522,7 +522,7 @@ begin
      where code = v_code;
 
     if v_code_blocked_until is not null and v_code_blocked_until > now() then
-      raise exception 'Demasiadas tentativas. Tente novamente mais tarde.';
+      raise exception 'Demasiadas tentativas. Tente novamente mais tarde.' using errcode = 'P0429';
     end if;
 
     select p.id into v_patient_id

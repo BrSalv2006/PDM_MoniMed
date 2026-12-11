@@ -126,21 +126,15 @@ fun CaregiverEditMedicationScreen(
                 ?: existingMedication?.patientId
                 ?: initialPatientId
                 ?: return
-            if (nameState.text.isNotBlank() &&
-                dosageState.text.isNotBlank() &&
-                schedules.isNotEmpty() &&
-                currentStock != null &&
-                minimumStock != null
-            ) {
-                onSave(
-                    patientId,
-                    nameState.text.toString().trim(),
-                    dosageState.text.toString().trim(),
-                    schedules.toList(),
-                    currentStock,
-                    minimumStock
-                )
-            }
+            if (!canSave) return
+            onSave(
+                patientId,
+                nameState.text.toString().trim(),
+                dosageState.text.toString().trim(),
+                schedules.toList(),
+                currentStock,
+                minimumStock
+            )
         }
 
         if (showTimePicker) {

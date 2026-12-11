@@ -1,10 +1,7 @@
 package pt.ubi.di.pdm.monimed.ui.screens.patient
 
 import android.app.NotificationManager
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.os.Build
-import android.provider.Settings
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +25,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -68,11 +64,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.ui.components.FullScreenIntentWarningCard
+import pt.ubi.di.pdm.monimed.ui.components.SignOutConfirmDialog
 import pt.ubi.di.pdm.monimed.ui.components.SosEmergencyBottomBar
 import pt.ubi.di.pdm.monimed.ui.components.digitsOnlyTransformation
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
@@ -100,7 +97,6 @@ fun PatientHomeScreen(
     onOpenSos: () -> Unit,
     modifier: Modifier = Modifier,
     autonomousSosPhone: String = "",
-    autonomousFallDetectionEnabled: Boolean = true,
     fallDetectionEnabled: Boolean = true,
     dependentPairingCode: String = "",
     needsRemoteReauth: Boolean = false,
@@ -156,15 +152,15 @@ fun PatientHomeScreen(
 
     if (isAutonomous && showAccountDialog) {
         val editedSosPhoneState = rememberTextFieldState(autonomousSosPhone)
-        var editedFallDetection by remember(autonomousFallDetectionEnabled) {
-            mutableStateOf(autonomousFallDetectionEnabled)
+        var editedFallDetection by remember(fallDetectionEnabled) {
+            mutableStateOf(fallDetectionEnabled)
         }
         fun saveSosAndClose() {
             val cleaned = editedSosPhoneState.text.toString().trim()
             if (cleaned.isNotBlank()) {
                 onUpdateSosPhone(cleaned)
             }
-            if (editedFallDetection != autonomousFallDetectionEnabled) {
+            if (editedFallDetection != fallDetectionEnabled) {
                 onUpdateFallDetection(editedFallDetection)
             }
             showAccountDialog = false
@@ -321,39 +317,17 @@ fun PatientHomeScreen(
     }
 
     if (showSignOutConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showSignOutConfirmDialog = false },
-            title = { Text(stringResource(R.string.patient_switch_account_title), fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    stringResource(
-                        if (hasUnsyncedChanges) {
-                            R.string.patient_switch_account_pending_warning
-                        } else {
-                            R.string.patient_switch_account_confirm_body
-                        }
-                    )
-                )
+        SignOutConfirmDialog(
+            title = stringResource(R.string.patient_switch_account_title),
+            confirmBody = stringResource(R.string.patient_switch_account_confirm_body),
+            pendingWarning = stringResource(R.string.patient_switch_account_pending_warning),
+            confirmButtonText = stringResource(R.string.patient_switch_account_confirm_button),
+            hasPendingChanges = hasUnsyncedChanges,
+            onConfirm = {
+                showSignOutConfirmDialog = false
+                onSignOut()
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showSignOutConfirmDialog = false
-                        onSignOut()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) {
-                    Text(stringResource(R.string.patient_switch_account_confirm_button))
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { showSignOutConfirmDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
+            onDismiss = { showSignOutConfirmDialog = false }
         )
     }
 
@@ -419,50 +393,11 @@ fun PatientHomeScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             if (fallDetectionEnabled && needsFullScreenIntentPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = statusColors.warning.copy(alpha = 0.14f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.NotificationsActive,
-                                contentDescription = null,
-                                tint = statusColors.warning
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.fall_fsi_prompt_title),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.fall_fsi_prompt_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                val intent = Intent(
-                                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                                    "package:${context.packageName}".toUri()
-                                )
-                                try {
-                                    context.startActivity(intent)
-                                } catch (_: ActivityNotFoundException) {
-                                }
-                            },
-                            shape = MaterialTheme.shapes.small
-                        ) {
-                            Text(stringResource(R.string.settings_fsi_button))
-                        }
-                    }
-                }
+                FullScreenIntentWarningCard(
+                    title = stringResource(R.string.fall_fsi_prompt_title),
+                    body = stringResource(R.string.fall_fsi_prompt_body),
+                    buttonText = stringResource(R.string.settings_fsi_button)
+                )
             }
 
             if (needsRemoteReauth) {
@@ -583,7 +518,7 @@ fun PatientHomeScreen(
                 icon = Icons.Default.Medication,
                 title = stringResource(R.string.patient_my_meds_title),
                 subtitle = stringResource(
-                    R.string.patient_my_meds_subtitle,
+                    R.string.common_summary_pair,
                     pluralStringResource(R.plurals.patient_my_meds_active, activeCount, activeCount),
                     pluralStringResource(R.plurals.patient_my_meds_pending, pendingCount, pendingCount)
                 ),
@@ -729,7 +664,7 @@ private fun AccessibleActionCard(
 private fun PatientHomeScreenPreview() {
     MoniMedTheme {
         PatientHomeScreen(
-            patientName = "Sr. Manuel Silva",
+            patientName = PreviewFixtures.patients.first().name,
             isAutonomous = false,
             medications = PreviewFixtures.medications.take(2),
             nextAppointment = PreviewFixtures.appointments.first(),

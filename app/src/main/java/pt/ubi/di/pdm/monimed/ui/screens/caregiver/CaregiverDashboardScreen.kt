@@ -51,11 +51,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.ui.components.statusColor
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.AlertType
 import pt.ubi.di.pdm.monimed.ui.state.AlertUi
 import pt.ubi.di.pdm.monimed.ui.state.AppointmentUi
-import pt.ubi.di.pdm.monimed.ui.state.BloodPressureStatus
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureUi
 import pt.ubi.di.pdm.monimed.ui.state.CaregiverDashboardUiState
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
@@ -476,12 +476,7 @@ private fun BloodPressureMonitorCard(
                     verticalAlignment = Alignment.Bottom
                 ) {
                     displayRecords.forEach { rec ->
-                        val barColor = when (rec.status) {
-                            BloodPressureStatus.LOW -> statusColors.low
-                            BloodPressureStatus.NORMAL -> statusColors.success
-                            BloodPressureStatus.ELEVATED -> statusColors.warning
-                            BloodPressureStatus.HIGH -> statusColors.sos
-                        }
+                        val barColor = rec.status.statusColor()
                         val heightFraction = ((rec.systolic - 70).coerceIn(20, 120) / 120f)
                         Box(
                             modifier = Modifier

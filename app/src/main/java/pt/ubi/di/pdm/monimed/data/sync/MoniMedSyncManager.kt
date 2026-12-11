@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -105,7 +106,6 @@ interface MoniMedBackend {
     suspend fun verifyPhoneOtp(e164Phone: String, otpCode: String)
     suspend fun resendPhoneOtp(e164Phone: String)
     suspend fun fetchRemoteProfile(userId: String): UserProfileEntity?
-    suspend fun fetchRemotePatient(patientId: String): PatientEntity?
     suspend fun hasRemotePatient(caregiverId: String): Boolean
     suspend fun updateRemoteFcmToken(userId: String, token: String)
     suspend fun clearRemoteFcmToken(userId: String)
@@ -369,7 +369,7 @@ class MoniMedSyncManager(
                 )
             }
 
-    override suspend fun fetchRemotePatient(patientId: String): PatientEntity? =
+    private suspend fun fetchRemotePatient(patientId: String): PatientEntity? =
         supabase.postgrest["patients"]
             .select { filter { eq("id", patientId) } }
             .decodeSingleOrNull<RemotePatientDto>()
@@ -439,6 +439,8 @@ class MoniMedSyncManager(
                 if (existingSession != null) {
                     signOutSupabaseLocally()
                 }
+                clearLocalTablesLocked(ps)
+            } else if (roomDb.patientDao().observeAll().first().isNotEmpty()) {
                 clearLocalTablesLocked(ps)
             }
         }

@@ -1,11 +1,8 @@
 package pt.ubi.di.pdm.monimed.ui.screens.caregiver
 
 import android.app.NotificationManager
-import android.content.ActivityNotFoundException
 import android.content.ClipData
-import android.content.Intent
 import android.os.Build
-import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,8 +21,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -34,7 +29,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -53,16 +47,16 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.ui.components.FullScreenIntentWarningCard
+import pt.ubi.di.pdm.monimed.ui.components.SignOutConfirmDialog
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.CaregiverSettingsUi
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
@@ -111,39 +105,17 @@ fun CaregiverSettingsScreen(
     }
 
     if (showSignOutConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showSignOutConfirmDialog = false },
-            title = { Text(stringResource(R.string.settings_sign_out_dialog_title), fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    stringResource(
-                        if (hasPendingUploads) {
-                            R.string.settings_sign_out_pending_warning
-                        } else {
-                            R.string.settings_sign_out_confirm_body
-                        }
-                    )
-                )
+        SignOutConfirmDialog(
+            title = stringResource(R.string.settings_sign_out_dialog_title),
+            confirmBody = stringResource(R.string.settings_sign_out_confirm_body),
+            pendingWarning = stringResource(R.string.settings_sign_out_pending_warning),
+            confirmButtonText = stringResource(R.string.settings_sign_out_button),
+            hasPendingChanges = hasPendingUploads,
+            onConfirm = {
+                showSignOutConfirmDialog = false
+                onSignOut()
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showSignOutConfirmDialog = false
-                        onSignOut()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) {
-                    Text(stringResource(R.string.settings_sign_out_button))
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { showSignOutConfirmDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
+            onDismiss = { showSignOutConfirmDialog = false }
         )
     }
 
@@ -256,7 +228,9 @@ fun CaregiverSettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = settings.formattedCode,
+                            text = settings.formattedCode.ifBlank {
+                                stringResource(R.string.settings_pin_placeholder)
+                            },
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.primary
@@ -283,51 +257,11 @@ fun CaregiverSettingsScreen(
 
             // Full-Screen SOS permission prompt on Android 14+
             if (needsFullScreenIntentPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = statusColors.warning.copy(alpha = 0.14f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.NotificationsActive,
-                                contentDescription = null,
-                                tint = statusColors.warning
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.settings_fsi_title),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.semantics { heading() }
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.settings_fsi_description),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                val intent = Intent(
-                                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                                    "package:${context.packageName}".toUri()
-                                )
-                                try {
-                                    context.startActivity(intent)
-                                } catch (_: ActivityNotFoundException) {
-                                }
-                            },
-                            shape = MaterialTheme.shapes.small
-                        ) {
-                            Text(stringResource(R.string.settings_fsi_button))
-                        }
-                    }
-                }
+                FullScreenIntentWarningCard(
+                    title = stringResource(R.string.settings_fsi_title),
+                    body = stringResource(R.string.settings_fsi_description),
+                    buttonText = stringResource(R.string.settings_fsi_button)
+                )
             }
 
             // Fall detection toggle
