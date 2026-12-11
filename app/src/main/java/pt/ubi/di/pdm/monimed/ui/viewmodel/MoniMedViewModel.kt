@@ -1,0 +1,646 @@
+package pt.ubi.di.pdm.monimed.ui.viewmodel
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.jan.supabase.auth.status.SessionStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import pt.ubi.di.pdm.monimed.MoniMedApplication
+import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.data.repository.AccountRoleMismatchException
+import pt.ubi.di.pdm.monimed.data.repository.MoniMedRepositoryContract
+import pt.ubi.di.pdm.monimed.data.repository.suspendRunCatching
+import pt.ubi.di.pdm.monimed.data.repository.toUi
+import pt.ubi.di.pdm.monimed.data.sync.normalizePortuguesePhone
+import pt.ubi.di.pdm.monimed.ui.state.ActiveSessionRole
+import pt.ubi.di.pdm.monimed.ui.state.AlertUi
+import pt.ubi.di.pdm.monimed.ui.state.AppointmentUi
+import pt.ubi.di.pdm.monimed.ui.state.AuthUiState
+import pt.ubi.di.pdm.monimed.ui.state.AutonomousProfileUi
+import pt.ubi.di.pdm.monimed.ui.state.BloodPressureUi
+import pt.ubi.di.pdm.monimed.ui.state.CaregiverSettingsUi
+import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
+import pt.ubi.di.pdm.monimed.ui.state.PatientUi
+import pt.ubi.di.pdm.monimed.ui.state.PendingOtpChallenge
+import pt.ubi.di.pdm.monimed.ui.state.UiText
+import java.time.LocalDate
+
+/**
+ * Shared MVVM ViewModel for the MoniMed application.
+ * Uses constructor-injected [MoniMedRepositoryContract] and [SavedStateHandle] for testability
+ * and process-death state restoration.
+ */
+class MoniMedViewModel(
+    private val repository: MoniMedRepositoryContract,
+    private val savedStateHandle: SavedStateHandle
+) : ViewModel() {
+
+    private val currentDateFlow: StateFlow<String> =
+        savedStateHandle.getStateFlow(KEY_CURRENT_DATE, LocalDate.now().toString())
+    private val explicitSignOut: StateFlow<Boolean> =
+        savedStateHandle.getStateFlow(KEY_EXPLICIT_SIGN_OUT, false)
+    private val hasLoadedLocalRole = MutableStateFlow(false)
+    private val isAuthTransitionInProgress = MutableStateFlow(false)
+    private var activeSignOutJob: Job? = null
+    private var activeAuthJob: Job? = null
+
+    private val _authState = MutableStateFlow(AuthUiState())
+    val authState: StateFlow<AuthUiState> = _authState.asStateFlow()
+
+    val isSessionInitializing: StateFlow<Boolean> = combine(
+        repository.sessionStatus,
+        hasLoadedLocalRole
+    ) { status, localLoaded ->
+        status is SessionStatus.Initializing || !localLoaded
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = true
+    )
+
+    val activeSessionRole: StateFlow<ActiveSessionRole> = combine(
+        explicitSignOut,
+        repository.sessionStatus,
+        repository.observeCurrentProfile(),
+        repository.observePatients()
+    ) { signedOut, sessionStatus, profile, patientList ->
+        resolveActiveSessionRole(
+            isExplicitSignOut = signedOut,
+            sessionStatus = sessionStatus,
+            profileType = profile?.profileType,
+            hasPatients = patientList.isNotEmpty()
+        )
+    }.onEach {
+        hasLoadedLocalRole.value = true
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ActiveSessionRole.DISCONNECTED
+    )
+
+    val needsRemoteReauthBanner: StateFlow<Boolean> = combine(
+        explicitSignOut,
+        repository.sessionStatus,
+        repository.observeCurrentProfile(),
+        repository.observePatients()
+    ) { signedOut, sessionStatus, profile, patientList ->
+        !signedOut &&
+            sessionStatus is SessionStatus.NotAuthenticated &&
+            (profile != null || patientList.isNotEmpty())
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = false
+    )
+
+    val caregiverSettings: StateFlow<CaregiverSettingsUi> =
+        repository.observeCurrentProfile().map { profile ->
+            CaregiverSettingsUi(
+                caregiverName = profile?.name.orEmpty(),
+                caregiverPhone = profile?.phone.orEmpty(),
+                caregiverCode = profile?.caregiverCode ?: "------",
+                fallDetectionEnabled = profile?.fallDetectionEnabled ?: true,
+                photoUri = profile?.photoUri
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = CaregiverSettingsUi(
+                caregiverName = "",
+                caregiverPhone = "",
+                caregiverCode = "------",
+                fallDetectionEnabled = true
+            )
+        )
+
+    val autonomousProfile: StateFlow<AutonomousProfileUi> =
+        repository.observeCurrentProfile().map { profile ->
+            AutonomousProfileUi(
+                name = profile?.name.orEmpty(),
+                phone = profile?.phone.orEmpty(),
+                sosPhone = profile?.sosPhone.orEmpty(),
+                fallDetectionEnabled = profile?.fallDetectionEnabled ?: true,
+                photoUri = profile?.photoUri
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = AutonomousProfileUi(
+                name = "",
+                phone = "",
+                sosPhone = ""
+            )
+        )
+
+    val patients: StateFlow<List<PatientUi>> = repository.observePatients().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList()
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val medications: StateFlow<List<MedicationUi>> = currentDateFlow.flatMapLatest { date ->
+        combine(
+            repository.observeMedications(),
+            repository.observeDosesByDate(date)
+        ) { medicationEntities, dosesForDate ->
+            val dosesByMedicationId = dosesForDate.groupBy { it.medicationId }
+            medicationEntities.map { entity ->
+                entity.toUi(dosesByMedicationId[entity.id].orEmpty())
+            }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList()
+    )
+
+    val appointments: StateFlow<List<AppointmentUi>> = repository.observeAppointments().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList()
+    )
+
+    val bloodPressureRecords: StateFlow<List<BloodPressureUi>> =
+        repository.observeBloodPressureRecords().stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val alerts: StateFlow<List<AlertUi>> = repository.observeAlerts().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList()
+    )
+
+    init {
+        viewModelScope.launch {
+            combine(
+                explicitSignOut,
+                isAuthTransitionInProgress,
+                repository.sessionStatus,
+                repository.observeCurrentProfile().map { it != null },
+                repository.observePatients().map { it.isNotEmpty() }
+            ) { signedOut, transitioning, status, hasProfile, hasPatients ->
+                SessionSyncTrigger(
+                    signedOut = signedOut,
+                    transitioning = transitioning,
+                    authenticatedUserId = (status as? SessionStatus.Authenticated)?.session?.user?.id,
+                    hasLocalData = hasProfile || hasPatients
+                )
+            }.distinctUntilChanged().collect { state ->
+                when {
+                    !state.signedOut && !state.transitioning && state.authenticatedUserId != null -> {
+                        repository.startSyncIfConfigured()
+                        if (state.hasLocalData) {
+                            syncFcmTokenSafely()
+                        }
+                    }
+                    state.hasLocalData && !state.signedOut -> {
+                        try {
+                            repository.ensureDatabaseReady()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun syncFcmTokenSafely() {
+        try {
+            repository.syncFcmTokenIfCaregiver()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    fun refreshCurrentDate() {
+        val today = LocalDate.now().toString()
+        if (currentDateFlow.value != today) {
+            savedStateHandle[KEY_CURRENT_DATE] = today
+        }
+    }
+
+    fun syncFcmToken() {
+        launchSafely {
+            repository.syncFcmTokenIfCaregiver()
+        }
+    }
+
+    fun clearAuthMessages() {
+        _authState.value = _authState.value.copy(errorMessage = null, infoMessage = null)
+    }
+
+    fun cancelOtpChallenge() {
+        activeAuthJob?.cancel()
+        activeAuthJob = null
+        isAuthTransitionInProgress.value = false
+        _authState.value = AuthUiState()
+    }
+
+    fun requestLoginOtp(rawPhone: String, isAutonomous: Boolean) {
+        val normalizedPhone = normalizePortuguesePhone(rawPhone)
+        if (normalizedPhone == null) {
+            _authState.value = AuthUiState(
+                errorMessage = UiText.StringResource(R.string.auth_error_invalid_phone_format)
+            )
+            return
+        }
+        activeAuthJob?.cancel()
+        activeAuthJob = viewModelScope.launch {
+            isAuthTransitionInProgress.value = true
+            try {
+                activeSignOutJob?.join()
+                _authState.value = AuthUiState(isLoading = true)
+                suspendRunCatching {
+                    repository.requestLoginOtp(normalizedPhone)
+                }.onSuccess {
+                    _authState.value = AuthUiState(
+                        infoMessage = UiText.StringResource(R.string.auth_info_otp_sent),
+                        pendingOtp = PendingOtpChallenge(
+                            phoneE164 = normalizedPhone,
+                            isAutonomous = isAutonomous,
+                            isRegistration = false
+                        )
+                    )
+                }.onFailure { error ->
+                    _authState.value = AuthUiState(
+                        errorMessage = mapAuthFailureToUiText(error, R.string.auth_error_otp_send_generic)
+                    )
+                }
+            } finally {
+                isAuthTransitionInProgress.value = false
+            }
+        }
+    }
+
+    fun requestRegistrationOtp(
+        name: String,
+        rawPhone: String,
+        rawSosPhone: String,
+        isAutonomous: Boolean
+    ) {
+        val trimmedName = name.trim()
+        val normalizedPhone = normalizePortuguesePhone(rawPhone)
+        val normalizedSos = if (isAutonomous) normalizePortuguesePhone(rawSosPhone) else null
+
+        if (trimmedName.isBlank() || normalizedPhone == null) {
+            _authState.value = AuthUiState(
+                errorMessage = UiText.StringResource(
+                    if (trimmedName.isBlank()) {
+                        R.string.auth_error_register_fields
+                    } else {
+                        R.string.auth_error_invalid_phone_format
+                    }
+                )
+            )
+            return
+        }
+        if (isAutonomous && normalizedSos == null) {
+            _authState.value = AuthUiState(
+                errorMessage = UiText.StringResource(R.string.auth_error_missing_sos_phone)
+            )
+            return
+        }
+
+        activeAuthJob?.cancel()
+        activeAuthJob = viewModelScope.launch {
+            isAuthTransitionInProgress.value = true
+            try {
+                activeSignOutJob?.join()
+                _authState.value = AuthUiState(isLoading = true)
+                suspendRunCatching {
+                    repository.requestRegistrationOtp(
+                        name = trimmedName,
+                        e164Phone = normalizedPhone,
+                        sosPhone = normalizedSos,
+                        isAutonomous = isAutonomous
+                    )
+                }.onSuccess {
+                    _authState.value = AuthUiState(
+                        infoMessage = UiText.StringResource(R.string.auth_info_otp_sent),
+                        pendingOtp = PendingOtpChallenge(
+                            phoneE164 = normalizedPhone,
+                            isAutonomous = isAutonomous,
+                            isRegistration = true,
+                            name = trimmedName,
+                            sosPhone = normalizedSos.orEmpty()
+                        )
+                    )
+                }.onFailure { error ->
+                    _authState.value = AuthUiState(
+                        errorMessage = mapAuthFailureToUiText(error, R.string.auth_error_register_generic)
+                    )
+                }
+            } finally {
+                isAuthTransitionInProgress.value = false
+            }
+        }
+    }
+
+    fun verifyOtpCode(code: String) {
+        val challenge = _authState.value.pendingOtp ?: return
+        val cleanCode = code.trim()
+        if (cleanCode.length != 6 || !cleanCode.all { it.isDigit() }) {
+            _authState.value = _authState.value.copy(
+                errorMessage = UiText.StringResource(R.string.auth_error_invalid_otp_format),
+                infoMessage = null
+            )
+            return
+        }
+        activeAuthJob?.cancel()
+        activeAuthJob = viewModelScope.launch {
+            isAuthTransitionInProgress.value = true
+            try {
+                activeSignOutJob?.join()
+                _authState.value = _authState.value.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    infoMessage = null
+                )
+                suspendRunCatching {
+                    repository.verifyPhoneOtpAndCompleteAuth(
+                        e164Phone = challenge.phoneE164,
+                        otpCode = cleanCode,
+                        isAutonomous = challenge.isAutonomous,
+                        fallbackName = challenge.name.ifBlank { null },
+                        fallbackSosPhone = challenge.sosPhone.ifBlank { null }
+                    )
+                }.onSuccess {
+                    savedStateHandle[KEY_EXPLICIT_SIGN_OUT] = false
+                    _authState.value = AuthUiState()
+                    if (!challenge.isAutonomous) {
+                        syncFcmToken()
+                    }
+                }.onFailure { error ->
+                    val errorText = mapAuthFailureToUiText(error, R.string.auth_error_invalid_otp_or_network)
+                    _authState.value = _authState.value.copy(
+                        isLoading = false,
+                        errorMessage = errorText,
+                        pendingOtp = if (error is AccountRoleMismatchException) null else challenge
+                    )
+                }
+            } finally {
+                isAuthTransitionInProgress.value = false
+            }
+        }
+    }
+
+    fun resendOtpCode() {
+        val challenge = _authState.value.pendingOtp ?: return
+        viewModelScope.launch {
+            _authState.value = _authState.value.copy(isLoading = true, errorMessage = null, infoMessage = null)
+            suspendRunCatching {
+                repository.resendPhoneOtp(challenge.phoneE164)
+            }.onSuccess {
+                _authState.value = _authState.value.copy(
+                    isLoading = false,
+                    infoMessage = UiText.StringResource(R.string.auth_info_otp_resent)
+                )
+            }.onFailure { error ->
+                _authState.value = _authState.value.copy(
+                    isLoading = false,
+                    errorMessage = mapAuthFailureToUiText(error, R.string.auth_error_otp_send_generic)
+                )
+            }
+        }
+    }
+
+    fun linkPatientWithCode(code: String) {
+        val cleanCode = code.trim()
+        if (cleanCode.length != 6 || !cleanCode.all { it.isDigit() }) {
+            _authState.value = AuthUiState(
+                errorMessage = UiText.StringResource(R.string.auth_error_invalid_pin_format)
+            )
+            return
+        }
+        activeAuthJob?.cancel()
+        activeAuthJob = viewModelScope.launch {
+            isAuthTransitionInProgress.value = true
+            try {
+                activeSignOutJob?.join()
+                _authState.value = AuthUiState(isLoading = true)
+                suspendRunCatching {
+                    repository.linkDependentPatient(cleanCode)
+                }.onSuccess {
+                    savedStateHandle[KEY_EXPLICIT_SIGN_OUT] = false
+                    _authState.value = AuthUiState()
+                }.onFailure { error ->
+                    _authState.value = AuthUiState(
+                        errorMessage = mapAuthFailureToUiText(
+                            error = error,
+                            fallbackRes = R.string.auth_error_invalid_pin,
+                            isLinkingFlow = true
+                        )
+                    )
+                }
+            } finally {
+                isAuthTransitionInProgress.value = false
+            }
+        }
+    }
+
+    suspend fun hasPendingUploads(): Boolean =
+        repository.hasPendingUploads()
+
+    fun updateAutonomousSosPhone(sosPhone: String) {
+        launchSafely {
+            repository.updateAutonomousSosPhone(sosPhone)
+        }
+    }
+
+    fun updateAutonomousFallDetection(fallDetectionEnabled: Boolean) {
+        launchSafely {
+            repository.updatePatientFallDetection(fallDetectionEnabled)
+        }
+    }
+
+    fun signOut() {
+        savedStateHandle[KEY_EXPLICIT_SIGN_OUT] = true
+        activeAuthJob?.cancel()
+        activeAuthJob = null
+        isAuthTransitionInProgress.value = false
+        _authState.value = AuthUiState()
+        activeSignOutJob = launchSafely {
+            repository.signOut()
+        }
+    }
+
+    fun saveSettings(fallDetectionEnabled: Boolean) {
+        launchSafely {
+            repository.saveSettings(fallDetectionEnabled)
+        }
+    }
+
+    fun savePatient(id: String?, name: String, age: Int, address: String, phone: String) {
+        launchSafely {
+            repository.savePatient(id, name, age, address, phone)
+        }
+    }
+
+    fun deletePatient(id: String) {
+        launchSafely {
+            repository.deletePatient(id)
+        }
+    }
+
+    fun resetPatientPairingCode(patientId: String) {
+        launchSafely {
+            repository.resetPatientPairingCode(patientId)
+        }
+    }
+
+    fun saveMedication(
+        id: String?,
+        patientId: String,
+        name: String,
+        dosage: String,
+        schedules: List<String>,
+        currentStock: Int,
+        minimumStock: Int,
+        isActive: Boolean = true
+    ) {
+        launchSafely {
+            repository.saveMedication(
+                id = id,
+                patientId = patientId,
+                name = name,
+                dosage = dosage,
+                schedules = schedules,
+                currentStock = currentStock,
+                minimumStock = minimumStock,
+                isActive = isActive
+            )
+        }
+    }
+
+    fun deleteMedication(id: String) {
+        launchSafely {
+            repository.deleteMedication(id)
+        }
+    }
+
+    fun markDosesForSlot(slot: String, medicationsToMark: List<MedicationUi>) {
+        launchSafely {
+            repository.markDosesForSlot(slot, medicationsToMark, currentDateFlow.value)
+        }
+    }
+
+    fun toggleMedicationTaken(medication: MedicationUi) {
+        launchSafely {
+            repository.toggleMedicationTaken(medication, currentDateFlow.value)
+        }
+    }
+
+    fun saveAppointment(
+        id: String?,
+        patientId: String,
+        specialty: String,
+        date: String,
+        time: String,
+        location: String,
+        notes: String? = null
+    ) {
+        launchSafely {
+            repository.saveAppointment(id, patientId, specialty, date, time, location, notes)
+        }
+    }
+
+    fun deleteAppointment(id: String) {
+        launchSafely {
+            repository.deleteAppointment(id)
+        }
+    }
+
+    fun recordBloodPressure(patientId: String, systolic: Int, diastolic: Int) {
+        launchSafely {
+            repository.recordBloodPressure(patientId, systolic, diastolic)
+        }
+    }
+
+    fun sendSosAlert(patientId: String, senderName: String) {
+        launchSafely {
+            repository.sendSosAlert(patientId, senderName)
+        }
+    }
+
+    fun resolveAlert(alertId: String) {
+        launchSafely {
+            repository.resolveAlert(alertId)
+        }
+    }
+
+    private fun launchSafely(block: suspend () -> Unit): Job =
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+
+    companion object {
+        private const val KEY_CURRENT_DATE = "current_date"
+        private const val KEY_EXPLICIT_SIGN_OUT = "explicit_sign_out"
+
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                val application = checkNotNull(this[APPLICATION_KEY]) as MoniMedApplication
+                MoniMedViewModel(
+                    repository = application.repository,
+                    savedStateHandle = createSavedStateHandle()
+                )
+            }
+        }
+    }
+}
+
+private data class SessionSyncTrigger(
+    val signedOut: Boolean,
+    val transitioning: Boolean,
+    val authenticatedUserId: String?,
+    val hasLocalData: Boolean
+)
+
+internal fun resolveActiveSessionRole(
+    isExplicitSignOut: Boolean,
+    sessionStatus: SessionStatus,
+    profileType: String?,
+    hasPatients: Boolean
+): ActiveSessionRole {
+    if (isExplicitSignOut) return ActiveSessionRole.DISCONNECTED
+    val hasLocalData = profileType != null || hasPatients
+    if (sessionStatus !is SessionStatus.Authenticated && !hasLocalData) {
+        return ActiveSessionRole.DISCONNECTED
+    }
+    return when {
+        profileType == "AUTONOMOUS" -> ActiveSessionRole.AUTONOMOUS_PATIENT
+        profileType == "CAREGIVER" -> ActiveSessionRole.CAREGIVER
+        hasPatients -> ActiveSessionRole.DEPENDENT_PATIENT
+        else -> ActiveSessionRole.DISCONNECTED
+    }
+}

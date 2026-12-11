@@ -5,6 +5,7 @@ import androidx.room3.ColumnTypeConverter
 import androidx.room3.Entity
 import androidx.room3.PrimaryKey
 import kotlinx.serialization.json.Json
+import java.util.UUID
 
 class MoniMedConverters {
     @ColumnTypeConverter
@@ -15,74 +16,96 @@ class MoniMedConverters {
         if (json.isBlank()) emptyList() else Json.decodeFromString(json)
 }
 
-@Entity(tableName = "perfis_utilizador")
-data class PerfilUtilizadorEntity(
+@Entity(tableName = "user_profiles")
+data class UserProfileEntity(
     @PrimaryKey val id: String,
-    @ColumnInfo(name = "tipo_perfil") val tipoPerfil: String,
-    val nome: String,
-    val telefone: String,
-    @ColumnInfo(name = "telefone_sos") val telefoneSos: String? = null,
-    @ColumnInfo(name = "codigo_cuidador") val codigoCuidador: String? = null,
-    @ColumnInfo(name = "detecao_quedas_ativa") val detecaoQuedasAtiva: Boolean = true,
-    @ColumnInfo(name = "criado_em") val criadoEm: String = ""
+    @ColumnInfo(name = "profile_type") val profileType: String,
+    val name: String,
+    val phone: String,
+    @ColumnInfo(name = "sos_phone") val sosPhone: String? = null,
+    @ColumnInfo(name = "caregiver_code") val caregiverCode: String? = null,
+    @ColumnInfo(name = "photo_uri") val photoUri: String? = null,
+    @ColumnInfo(name = "fcm_token") val fcmToken: String? = null,
+    @ColumnInfo(name = "fall_detection_enabled") val fallDetectionEnabled: Boolean = true,
+    @ColumnInfo(name = "created_at") val createdAt: String = ""
 )
 
-@Entity(tableName = "utentes")
-data class UtenteEntity(
+@Entity(tableName = "patients")
+data class PatientEntity(
     @PrimaryKey val id: String,
-    @ColumnInfo(name = "cuidador_id") val cuidadorId: String,
-    @ColumnInfo(name = "utente_auth_id") val utenteAuthId: String? = null,
-    @ColumnInfo(name = "codigo_utente") val codigoUtente: String? = null,
-    val nome: String,
-    val idade: Int = 0,
-    val morada: String = "",
-    val telefone: String = "",
-    @ColumnInfo(name = "foto_uri") val fotoUri: String? = null,
-    @ColumnInfo(name = "criado_em") val criadoEm: String = ""
+    @ColumnInfo(name = "caregiver_id") val caregiverId: String,
+    @ColumnInfo(name = "patient_auth_id") val patientAuthId: String? = null,
+    @ColumnInfo(name = "patient_code") val patientCode: String? = null,
+    val name: String,
+    val age: Int = 0,
+    val address: String = "",
+    val phone: String = "",
+    @ColumnInfo(name = "fall_detection_enabled") val fallDetectionEnabled: Boolean = true,
+    @ColumnInfo(name = "photo_uri") val photoUri: String? = null,
+    @ColumnInfo(name = "created_at") val createdAt: String = ""
 )
 
-@Entity(tableName = "medicamentos")
-data class MedicamentoEntity(
+@Entity(tableName = "medications")
+data class MedicationEntity(
     @PrimaryKey val id: String,
-    @ColumnInfo(name = "utente_id") val utenteId: String,
-    val nome: String,
-    val dose: String,
-    val horarios: List<String> = emptyList(),
-    @ColumnInfo(name = "stock_atual") val stockAtual: Int = 0,
-    @ColumnInfo(name = "stock_minimo") val stockMinimo: Int = 0,
-    @ColumnInfo(name = "foto_uri") val fotoUri: String? = null,
-    @ColumnInfo(name = "tomado_hoje") val tomadoHoje: Boolean = false
+    @ColumnInfo(name = "patient_id") val patientId: String,
+    val name: String,
+    val dosage: String,
+    val schedules: List<String> = emptyList(),
+    @ColumnInfo(name = "current_stock") val currentStock: Int = 0,
+    @ColumnInfo(name = "minimum_stock") val minimumStock: Int = 0,
+    @ColumnInfo(name = "photo_uri") val photoUri: String? = null,
+    @ColumnInfo(name = "is_active") val isActive: Boolean = true
 )
 
-@Entity(tableName = "consultas")
-data class ConsultaEntity(
+@Entity(tableName = "doses")
+data class DoseEntity(
     @PrimaryKey val id: String,
-    @ColumnInfo(name = "utente_id") val utenteId: String,
-    val especialidade: String,
-    val data: String,
-    @ColumnInfo(name = "data_curta") val dataCurta: String,
-    val hora: String,
-    val local: String,
-    @ColumnInfo(name = "is_proxima") val isProxima: Boolean = true
+    @ColumnInfo(name = "patient_id") val patientId: String,
+    @ColumnInfo(name = "medication_id") val medicationId: String,
+    @ColumnInfo(name = "dose_date") val doseDate: String,
+    @ColumnInfo(name = "scheduled_time") val scheduledTime: String,
+    val taken: Boolean = true,
+    @ColumnInfo(name = "taken_at") val takenAt: String? = null,
+    @ColumnInfo(name = "created_at") val createdAt: String = ""
+) {
+    companion object {
+        fun deterministicId(medicationId: String, doseDate: String, scheduledTime: String): String =
+            UUID.nameUUIDFromBytes("$medicationId|$doseDate|$scheduledTime".toByteArray()).toString()
+    }
+}
+
+@Entity(tableName = "appointments")
+data class AppointmentEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "patient_id") val patientId: String,
+    val specialty: String,
+    val date: String,
+    @ColumnInfo(name = "short_date") val shortDate: String,
+    val time: String,
+    val location: String,
+    val notes: String? = null,
+    @ColumnInfo(name = "is_upcoming") val isUpcoming: Boolean = true
 )
 
-@Entity(tableName = "registos_tensao")
-data class RegistoTensaoEntity(
+@Entity(tableName = "blood_pressure_records")
+data class BloodPressureEntity(
     @PrimaryKey val id: String,
-    @ColumnInfo(name = "utente_id") val utenteId: String,
-    @ColumnInfo(name = "data_hora") val dataHora: String,
-    val maxima: Int,
-    val minima: Int,
-    @ColumnInfo(name = "registado_em") val registadoEm: String
+    @ColumnInfo(name = "patient_id") val patientId: String,
+    @ColumnInfo(name = "recorded_label") val recordedLabel: String,
+    val systolic: Int,
+    val diastolic: Int,
+    @ColumnInfo(name = "recorded_at") val recordedAt: String
 )
 
-@Entity(tableName = "alertas")
-data class AlertaEntity(
+@Entity(tableName = "alerts")
+data class AlertEntity(
     @PrimaryKey val id: String,
-    @ColumnInfo(name = "utente_id") val utenteId: String,
-    val tipo: String,
-    val titulo: String,
-    val descricao: String,
-    val hora: String,
-    @ColumnInfo(name = "criado_em") val criadoEm: String
+    @ColumnInfo(name = "patient_id") val patientId: String,
+    val type: String,
+    val title: String,
+    val description: String,
+    @ColumnInfo(name = "time_label") val timeLabel: String,
+    val resolved: Boolean = false,
+    @ColumnInfo(name = "created_at") val createdAt: String
 )

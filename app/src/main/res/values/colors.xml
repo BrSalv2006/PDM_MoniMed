@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="monimed_blue">#FF1565C0</color>
+    <color name="monimed_blue_bright">#FF90CAF9</color>
+    <color name="monimed_sky">#FF0277BD</color>
+    <color name="monimed_sky_dark">#FF81D4FA</color>
+    <color name="sos_red">#FFC62828</color>
+    <color name="screen_background_light">#FFF4F7FB</color>
+    <color name="screen_background_dark">#FF0F141A</color>
 </resources>

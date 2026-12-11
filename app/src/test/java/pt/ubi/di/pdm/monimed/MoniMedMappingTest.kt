@@ -1,20 +1,42 @@
 package pt.ubi.di.pdm.monimed
 
+import io.github.jan.supabase.auth.status.RefreshFailureCause
+import io.github.jan.supabase.auth.status.SessionStatus
+import io.github.jan.supabase.auth.user.UserSession
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import pt.ubi.di.pdm.monimed.data.local.AlertaEntity
-import pt.ubi.di.pdm.monimed.data.local.MedicamentoEntity
+import pt.ubi.di.pdm.monimed.data.local.AlertEntity
+import pt.ubi.di.pdm.monimed.data.local.AppointmentEntity
+import pt.ubi.di.pdm.monimed.data.local.BloodPressureEntity
+import pt.ubi.di.pdm.monimed.data.local.DoseEntity
+import pt.ubi.di.pdm.monimed.data.local.MedicationEntity
 import pt.ubi.di.pdm.monimed.data.local.MoniMedConverters
-import pt.ubi.di.pdm.monimed.data.local.UtenteEntity
-import pt.ubi.di.pdm.monimed.ui.model.TipoAlerta
-import pt.ubi.di.pdm.monimed.ui.stableLongId
-import pt.ubi.di.pdm.monimed.ui.toUi
+import pt.ubi.di.pdm.monimed.data.local.PatientEntity
+import pt.ubi.di.pdm.monimed.data.repository.AccountRoleMismatchException
+import pt.ubi.di.pdm.monimed.data.repository.parseAppointmentDate
+import pt.ubi.di.pdm.monimed.data.repository.parseDateSortKey
+import pt.ubi.di.pdm.monimed.data.repository.toUi
+import pt.ubi.di.pdm.monimed.data.sync.EncryptedSessionManager
+import pt.ubi.di.pdm.monimed.data.sync.StoredAuthSession
+import pt.ubi.di.pdm.monimed.data.sync.StoredAuthSessionSerializer
+import pt.ubi.di.pdm.monimed.ui.state.ActiveSessionRole
+import pt.ubi.di.pdm.monimed.ui.state.AlertType
+import pt.ubi.di.pdm.monimed.ui.state.BloodPressureStatus
+import pt.ubi.di.pdm.monimed.ui.state.UiText
+import pt.ubi.di.pdm.monimed.ui.viewmodel.resolveActiveSessionRole
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.time.LocalDate
+import java.util.UUID
 
 class MoniMedMappingTest {
 
     @Test
-    fun `converters serialize and deserialize horarios list`() {
+    fun `converters serialize and deserialize schedules list`() {
         val converters = MoniMedConverters()
         val input = listOf("08:00", "20:00")
         val json = converters.fromStringList(input)
@@ -23,49 +45,211 @@ class MoniMedMappingTest {
     }
 
     @Test
-    fun `uuid stableLongId is positive and deterministic`() {
-        val uuid = "550e8400-e29b-41d4-a716-446655440000"
-        val id1 = uuid.stableLongId()
-        val id2 = uuid.stableLongId()
-        assertEquals(id1, id2)
-        assertTrue(id1 >= 0L)
+    fun `deterministicId is valid UUID and varies by date or schedule`() {
+        val medId = "550e8400-e29b-41d4-a716-446655440003"
+        val d1 = DoseEntity.deterministicId(medId, "2026-12-05", "08:00")
+        val d1Again = DoseEntity.deterministicId(medId, "2026-12-05", "08:00")
+        val d2 = DoseEntity.deterministicId(medId, "2026-12-05", "20:00")
+        val dNextDay = DoseEntity.deterministicId(medId, "2026-12-06", "08:00")
+
+        assertEquals(d1, d1Again)
+        assertNotEquals(d1, d2)
+        assertNotEquals(d1, dNextDay)
+        UUID.fromString(d1)
     }
 
     @Test
-    fun `entities map cleanly to UI models`() {
-        val utenteId = "550e8400-e29b-41d4-a716-446655440001"
-        val utente = UtenteEntity(
-            id = utenteId,
-            cuidadorId = "550e8400-e29b-41d4-a716-446655440002",
-            nome = "Sr. António",
-            idade = 78,
-            morada = "Covilhã",
-            telefone = "+351 961 234 567"
-        ).toUi()
-        assertEquals("Sr. António", utente.nome)
-        assertEquals(78, utente.idade)
+    fun `entities preserve String UUIDs and derive multi-dose takenToday`() {
+        val patientId = "550e8400-e29b-41d4-a716-446655440001"
+        val caregiverId = "550e8400-e29b-41d4-a716-446655440002"
+        val medId = "550e8400-e29b-41d4-a716-446655440003"
 
-        val med = MedicamentoEntity(
-            id = "550e8400-e29b-41d4-a716-446655440003",
-            utenteId = utenteId,
-            nome = "Enalapril",
-            dose = "10mg",
-            horarios = listOf("09:00"),
-            stockAtual = 3,
-            stockMinimo = 5
+        val patient = PatientEntity(
+            id = patientId,
+            caregiverId = caregiverId,
+            patientCode = "123456",
+            name = "Sr. António",
+            age = 78,
+            address = "Covilhã",
+            phone = "+351 961 234 567"
         ).toUi()
-        assertTrue(med.isStockBaixo)
-        assertEquals(utente.id, med.utenteId)
+        assertEquals(patientId, patient.id)
+        assertEquals("123456", patient.patientCode)
+        assertEquals("Sr. António", patient.name)
+        assertEquals(78, patient.age)
 
-        val alertaFallback = AlertaEntity(
+        val medEntity = MedicationEntity(
+            id = medId,
+            patientId = patientId,
+            name = "Enalapril",
+            dosage = "10mg",
+            schedules = listOf("08:00", "20:00"),
+            currentStock = 3,
+            minimumStock = 5,
+            isActive = true
+        )
+
+        val morningDose = DoseEntity(
+            id = DoseEntity.deterministicId(medId, "2026-12-05", "08:00"),
+            patientId = patientId,
+            medicationId = medId,
+            doseDate = "2026-12-05",
+            scheduledTime = "08:00",
+            taken = true
+        )
+        val eveningDose = DoseEntity(
+            id = DoseEntity.deterministicId(medId, "2026-12-05", "20:00"),
+            patientId = patientId,
+            medicationId = medId,
+            doseDate = "2026-12-05",
+            scheduledTime = "20:00",
+            taken = true
+        )
+
+        val partialMed = medEntity.toUi(listOf(morningDose))
+        assertEquals(medId, partialMed.id)
+        assertTrue(partialMed.isLowStock)
+        assertTrue(partialMed.isActive)
+        assertFalse(partialMed.takenToday)
+        assertEquals(setOf("08:00"), partialMed.takenSlotsToday)
+
+        val completedMed = medEntity.toUi(listOf(morningDose, eveningDose))
+        assertTrue(completedMed.takenToday)
+        assertEquals(setOf("08:00", "20:00"), completedMed.takenSlotsToday)
+
+        val appointment = AppointmentEntity(
             id = "550e8400-e29b-41d4-a716-446655440004",
-            utenteId = utenteId,
-            tipo = "UNKNOWN",
-            titulo = "Teste",
-            descricao = "Desc",
-            hora = "10:00",
-            criadoEm = "2026-12-01T10:00:00Z"
+            patientId = patientId,
+            specialty = "Cardiologia",
+            date = "24/11/2026",
+            shortDate = "24 Nov",
+            time = "10:30",
+            location = "CHUCB",
+            notes = "Levar análises"
+        ).toUi(today = LocalDate.of(2026, 11, 20))
+        assertEquals("24 Nov", appointment.shortDate)
+        assertEquals("Levar análises", appointment.notes)
+        assertEquals("2026-11-24", parseDateSortKey(appointment.date))
+        assertTrue(appointment.isUpcoming)
+        assertEquals(LocalDate.of(2026, 11, 24), parseAppointmentDate(appointment.date))
+
+        val expiredAppointment = AppointmentEntity(
+            id = "550e8400-e29b-41d4-a716-446655440009",
+            patientId = patientId,
+            specialty = "Oftalmologia",
+            date = "10/11/2026",
+            shortDate = "10 Nov",
+            time = "09:00",
+            location = "Hospital"
+        ).toUi(today = LocalDate.of(2026, 11, 20))
+        assertFalse(expiredAppointment.isUpcoming)
+
+        val bp = BloodPressureEntity(
+            id = "550e8400-e29b-41d4-a716-446655440005",
+            patientId = patientId,
+            recordedLabel = "05 Dez 2026, 09:00",
+            systolic = 145,
+            diastolic = 92,
+            recordedAt = "2026-12-05T09:00:00Z"
         ).toUi()
-        assertEquals(TipoAlerta.SOS, alertaFallback.tipo)
+        assertEquals(BloodPressureStatus.HIGH, bp.status)
+
+        val alert = AlertEntity(
+            id = "550e8400-e29b-41d4-a716-446655440006",
+            patientId = patientId,
+            type = "LOW_STOCK",
+            title = "Stock baixo",
+            description = "Restam 3",
+            timeLabel = "Agora",
+            resolved = false,
+            createdAt = "2026-12-05T09:00:00Z"
+        ).toUi()
+        assertEquals(AlertType.LOW_STOCK, alert.type)
+        assertFalse(alert.resolved)
+    }
+
+    @Test
+    fun `encrypted session codec preserves UserSession defaults across roundtrip`() = runTest {
+        val original = UserSession(
+            accessToken = "header.payload.signature",
+            refreshToken = "refresh-123",
+            expiresIn = 3600L,
+            tokenType = "bearer",
+            user = null
+        )
+        val encoded = EncryptedSessionManager.encodeUserSession(original)
+        val decoded = EncryptedSessionManager.decodeUserSession(encoded)
+        assertEquals(original.accessToken, decoded.accessToken)
+        assertEquals(original.refreshToken, decoded.refreshToken)
+        assertEquals(original.expiresIn, decoded.expiresIn)
+        assertEquals(original.tokenType, decoded.tokenType)
+
+        val out = ByteArrayOutputStream()
+        StoredAuthSessionSerializer.writeTo(StoredAuthSession(sessionJson = encoded), out)
+        val restored = StoredAuthSessionSerializer.readFrom(ByteArrayInputStream(out.toByteArray()))
+        assertEquals(encoded, restored.sessionJson)
+    }
+
+    @Test
+    fun `resolveActiveSessionRole never drops elderly user unless explicitly signed out`() {
+        val offlineFailure = SessionStatus.RefreshFailure(
+            RefreshFailureCause.NetworkError(IllegalStateException("offline"))
+        )
+        val remoteCleared = SessionStatus.NotAuthenticated(isSignOut = false)
+
+        // Dependent patient stays active offline and even if remote session drops unexpectedly
+        assertEquals(
+            ActiveSessionRole.DEPENDENT_PATIENT,
+            resolveActiveSessionRole(
+                isExplicitSignOut = false,
+                sessionStatus = offlineFailure,
+                profileType = null,
+                hasPatients = true
+            )
+        )
+        assertEquals(
+            ActiveSessionRole.DEPENDENT_PATIENT,
+            resolveActiveSessionRole(
+                isExplicitSignOut = false,
+                sessionStatus = remoteCleared,
+                profileType = null,
+                hasPatients = true
+            )
+        )
+
+        // Explicit sign out disconnects cleanly
+        assertEquals(
+            ActiveSessionRole.DISCONNECTED,
+            resolveActiveSessionRole(
+                isExplicitSignOut = true,
+                sessionStatus = remoteCleared,
+                profileType = "CAREGIVER",
+                hasPatients = true
+            )
+        )
+
+        // Cold launch with zero local data stays disconnected
+        assertEquals(
+            ActiveSessionRole.DISCONNECTED,
+            resolveActiveSessionRole(
+                isExplicitSignOut = false,
+                sessionStatus = remoteCleared,
+                profileType = null,
+                hasPatients = false
+            )
+        )
+    }
+
+    @Test
+    fun `BloodPressureStatus and UiText preserve resource ids without hardcoded ViewModel copy`() {
+        assertEquals(R.string.bp_status_low, BloodPressureStatus.LOW.labelRes)
+        assertEquals(R.string.bp_status_normal, BloodPressureStatus.NORMAL.labelRes)
+        assertEquals(R.string.bp_status_elevated, BloodPressureStatus.ELEVATED.labelRes)
+        assertEquals(R.string.bp_status_high, BloodPressureStatus.HIGH.labelRes)
+
+        val resText = UiText.StringResource(R.string.auth_error_invalid_pin_format)
+        assertEquals(R.string.auth_error_invalid_pin_format, resText.resId)
+        val mismatch = AccountRoleMismatchException(isAccountAutonomous = true)
+        assertTrue(mismatch.isAccountAutonomous)
     }
 }

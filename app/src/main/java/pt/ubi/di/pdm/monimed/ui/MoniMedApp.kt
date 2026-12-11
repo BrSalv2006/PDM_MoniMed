@@ -1,600 +1,635 @@
 package pt.ubi.di.pdm.monimed.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import pt.ubi.di.pdm.monimed.ui.model.AlertaUi
-import pt.ubi.di.pdm.monimed.ui.model.ConsultaUi
-import pt.ubi.di.pdm.monimed.ui.model.MedicamentoUi
-import pt.ubi.di.pdm.monimed.ui.model.MockData
-import pt.ubi.di.pdm.monimed.ui.model.RegistoTensaoUi
-import pt.ubi.di.pdm.monimed.ui.model.TipoAlerta
-import pt.ubi.di.pdm.monimed.ui.model.UtenteUi
-import pt.ubi.di.pdm.monimed.ui.screens.auth.ConfirmacaoSmsScreen
-import pt.ubi.di.pdm.monimed.ui.screens.auth.CuidadorLoginScreen
-import pt.ubi.di.pdm.monimed.ui.screens.auth.CuidadorRegistoScreen
-import pt.ubi.di.pdm.monimed.ui.screens.auth.PinUtenteScreen
-import pt.ubi.di.pdm.monimed.ui.screens.auth.SelecaoPerfilScreen
-import pt.ubi.di.pdm.monimed.ui.screens.comuns.ConsultaFormScreen
-import pt.ubi.di.pdm.monimed.ui.screens.cuidador.CuidadorEditMedicamentoScreen
-import pt.ubi.di.pdm.monimed.ui.screens.cuidador.CuidadorVerMedicamentoScreen
-import pt.ubi.di.pdm.monimed.ui.screens.utente.AutonomoConsultasScreen
-import pt.ubi.di.pdm.monimed.ui.screens.utente.AutonomoTensaoHistoricoScreen
-import pt.ubi.di.pdm.monimed.ui.screens.utente.UtenteHomeScreen
-import pt.ubi.di.pdm.monimed.ui.screens.utente.UtenteMedicamentosScreen
-import pt.ubi.di.pdm.monimed.ui.screens.utente.UtenteSosScreen
-import pt.ubi.di.pdm.monimed.ui.screens.utente.UtenteTensaoScreen
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import androidx.savedstate.serialization.SavedStateConfiguration
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.modules.SerializersModule
+import kotlinx.serialization.modules.polymorphic
+import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.notifications.FallDetectionService
+import pt.ubi.di.pdm.monimed.ui.navigation.MoniMedNavTransitions
+import pt.ubi.di.pdm.monimed.ui.screens.auth.CaregiverLoginScreen
+import pt.ubi.di.pdm.monimed.ui.screens.auth.CaregiverRegisterScreen
+import pt.ubi.di.pdm.monimed.ui.screens.auth.OtpVerificationScreen
+import pt.ubi.di.pdm.monimed.ui.screens.auth.PatientPinScreen
+import pt.ubi.di.pdm.monimed.ui.screens.auth.RoleSelectionScreen
+import pt.ubi.di.pdm.monimed.ui.screens.caregiver.CaregiverEditMedicationScreen
+import pt.ubi.di.pdm.monimed.ui.screens.caregiver.CaregiverMainScaffold
+import pt.ubi.di.pdm.monimed.ui.screens.common.AppointmentFormScreen
+import pt.ubi.di.pdm.monimed.ui.screens.patient.AutonomousAppointmentsScreen
+import pt.ubi.di.pdm.monimed.ui.screens.patient.AutonomousBloodPressureHistoryScreen
+import pt.ubi.di.pdm.monimed.ui.screens.patient.PatientBloodPressureScreen
+import pt.ubi.di.pdm.monimed.ui.screens.patient.PatientHomeScreen
+import pt.ubi.di.pdm.monimed.ui.screens.patient.PatientMedicationsScreen
+import pt.ubi.di.pdm.monimed.ui.screens.patient.PatientSosScreen
+import pt.ubi.di.pdm.monimed.ui.state.ActiveSessionRole
+import pt.ubi.di.pdm.monimed.ui.viewmodel.MoniMedViewModel
 
-private enum class AppRoute {
-    // Fluxo inicial e autenticação (Pontos 1, 2, 7, 8, 9)
-    SELECAO_PERFIL,
-    PIN_UTENTE,
-    AUTH_LOGIN,
-    AUTH_REGISTO,
-    AUTH_CONFIRMACAO_SMS,
+private sealed interface AuthRoute : NavKey {
+    @Serializable
+    data object RoleSelection : AuthRoute
 
-    // Fluxo Utente Dependente (Pontos 3 a 6)
-    UTENTE_HOME,
-    UTENTE_MEDICAMENTOS,
-    UTENTE_TENSAO,
-    UTENTE_SOS,
+    @Serializable
+    data object PatientPin : AuthRoute
 
-    // Fluxo Utente Autónomo (Pontos 10 a 12)
-    AUTONOMO_HOME,
-    AUTONOMO_MEDICAMENTOS,
-    AUTONOMO_VER_MEDICAMENTO,
-    AUTONOMO_EDIT_MEDICAMENTO,
-    AUTONOMO_TENSAO_HISTORICO,
-    AUTONOMO_TENSAO_NOVA,
-    AUTONOMO_CONSULTAS,
-    AUTONOMO_CONSULTA_FORM,
+    @Serializable
+    data class Login(val isAutonomous: Boolean) : AuthRoute
 
-    // Fluxo Cuidador (Pontos 13 a 18)
-    CUIDADOR_MAIN
+    @Serializable
+    data class Register(val isAutonomous: Boolean) : AuthRoute
+
+    @Serializable
+    data class VerifyOtp(val isAutonomous: Boolean) : AuthRoute
+}
+
+private sealed interface PatientRoute : NavKey {
+    @Serializable
+    data object Home : PatientRoute
+
+    @Serializable
+    data object Medications : PatientRoute
+
+    @Serializable
+    data object BloodPressure : PatientRoute
+
+    @Serializable
+    data object Sos : PatientRoute
+
+    @Serializable
+    data object AutonomousAppointments : PatientRoute
+
+    @Serializable
+    data object AutonomousBpHistory : PatientRoute
+
+    @Serializable
+    data class AutonomousEditMedication(val medicationId: String? = null) : PatientRoute
+
+    @Serializable
+    data class AutonomousEditAppointment(val appointmentId: String? = null) : PatientRoute
+}
+
+private val RootNavSavedStateConfig = SavedStateConfiguration {
+    serializersModule = SerializersModule {
+        polymorphic(NavKey::class) {
+            subclass(AuthRoute.RoleSelection::class, AuthRoute.RoleSelection.serializer())
+            subclass(AuthRoute.PatientPin::class, AuthRoute.PatientPin.serializer())
+            subclass(AuthRoute.Login::class, AuthRoute.Login.serializer())
+            subclass(AuthRoute.Register::class, AuthRoute.Register.serializer())
+            subclass(AuthRoute.VerifyOtp::class, AuthRoute.VerifyOtp.serializer())
+            subclass(PatientRoute.Home::class, PatientRoute.Home.serializer())
+            subclass(PatientRoute.Medications::class, PatientRoute.Medications.serializer())
+            subclass(PatientRoute.BloodPressure::class, PatientRoute.BloodPressure.serializer())
+            subclass(PatientRoute.Sos::class, PatientRoute.Sos.serializer())
+            subclass(
+                PatientRoute.AutonomousAppointments::class,
+                PatientRoute.AutonomousAppointments.serializer()
+            )
+            subclass(
+                PatientRoute.AutonomousBpHistory::class,
+                PatientRoute.AutonomousBpHistory.serializer()
+            )
+            subclass(
+                PatientRoute.AutonomousEditMedication::class,
+                PatientRoute.AutonomousEditMedication.serializer()
+            )
+            subclass(
+                PatientRoute.AutonomousEditAppointment::class,
+                PatientRoute.AutonomousEditAppointment.serializer()
+            )
+        }
+    }
 }
 
 /**
- * Contentor principal da aplicação MoniMed em Jetpack Compose.
- * Implementa os 3 fluxos completos definidos em wireframes.pdf:
- * 1. Utente Dependente (Pontos 1-6)
- * 2. Utente Autónomo (Pontos 1, 7-12)
- * 3. Cuidador Multi-Utente (Pontos 1, 7-9, 13-18)
+ * Root Jetpack Compose application router powered by Navigation 3 ([NavDisplay] + [rememberNavBackStack]).
+ * Switches cleanly between Auth, Caregiver, Dependent Patient, and Autonomous Patient flows.
  */
 @Composable
-fun MoniMedApp() {
+fun MoniMedApp(
+    modifier: Modifier = Modifier,
+    viewModel: MoniMedViewModel = viewModel(factory = MoniMedViewModel.Factory)
+) {
     val context = LocalContext.current
-    var currentRoute by remember { mutableStateOf(AppRoute.SELECAO_PERFIL) }
-    var isFluxoAutonomo by remember { mutableStateOf(false) }
-    var telefonePendenteSms by remember { mutableStateOf("") }
-    var previousSosOrigin by remember { mutableStateOf(AppRoute.UTENTE_HOME) }
 
-    // Estado em memória (mock) partilhado entre os 3 fluxos
-    var definicoesCuidador by remember { mutableStateOf(MockData.definicoesCuidadorIniciais) }
-    var perfilAutonomo by remember { mutableStateOf(MockData.perfilAutonomoInicial) }
-    val utentes = remember { mutableStateListOf(*MockData.utentesIniciais.toTypedArray()) }
-    val medicamentos = remember { mutableStateListOf(*MockData.medicamentosIniciais.toTypedArray()) }
-    val consultas = remember { mutableStateListOf(*MockData.consultasIniciais.toTypedArray()) }
-    val registosTensao = remember { mutableStateListOf(*MockData.registosTensaoIniciais.toTypedArray()) }
-    val alertas = remember { mutableStateListOf(*MockData.alertasIniciais.toTypedArray()) }
+    val activeSessionRole by viewModel.activeSessionRole.collectAsStateWithLifecycle()
+    val needsRemoteReauth by viewModel.needsRemoteReauthBanner.collectAsStateWithLifecycle()
+    val authState by viewModel.authState.collectAsStateWithLifecycle()
+    val caregiverSettings by viewModel.caregiverSettings.collectAsStateWithLifecycle()
+    val autonomousProfile by viewModel.autonomousProfile.collectAsStateWithLifecycle()
+    val patients by viewModel.patients.collectAsStateWithLifecycle()
+    val medications by viewModel.medications.collectAsStateWithLifecycle()
+    val appointments by viewModel.appointments.collectAsStateWithLifecycle()
+    val bloodPressureRecords by viewModel.bloodPressureRecords.collectAsStateWithLifecycle()
+    val alerts by viewModel.alerts.collectAsStateWithLifecycle()
 
-    // Estado auxiliar de sub-ecrãs do Utente Autónomo
-    var autonomoMedVerId by remember { mutableStateOf<Long?>(null) }
-    var autonomoMedEditar by remember { mutableStateOf<MedicamentoUi?>(null) }
-    var autonomoConsultaEditar by remember { mutableStateOf<ConsultaUi?>(null) }
+    val authBackStack = rememberNavBackStack(RootNavSavedStateConfig, AuthRoute.RoleSelection)
+    val patientBackStack = rememberNavBackStack(RootNavSavedStateConfig, PatientRoute.Home)
 
-    val utentePrincipalId = utentes.firstOrNull()?.id ?: 1L
-
-    fun copiarCodigoParaClipboard() {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newPlainText("Código do Cuidador", definicoesCuidador.codigoCuidador)
-        clipboard.setPrimaryClip(clip)
-    }
-
-    fun partilharTexto(resumo: String) {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Histórico de Tensão Arterial - MoniMed")
-            putExtra(Intent.EXTRA_TEXT, resumo)
+    var notificationPromptedThisSession by rememberSaveable { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.syncFcmToken()
         }
-        context.startActivity(Intent.createChooser(intent, "Partilhar histórico de tensão"))
     }
 
-    fun abrirSos(origem: AppRoute) {
-        previousSosOrigin = origem
-        currentRoute = AppRoute.UTENTE_SOS
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshCurrentDate()
+        if (activeSessionRole == ActiveSessionRole.CAREGIVER) {
+            viewModel.syncFcmToken()
+        }
     }
 
-    fun proximasTomasAgrupadas(utenteId: Long): List<MedicamentoUi> {
-        val pendentes = medicamentos.filter { it.utenteId == utenteId && !it.tomadoHoje }
-        val primeiraHora = pendentes
-            .mapNotNull { it.horarios.firstOrNull() }
-            .minOrNull() ?: return emptyList()
-        return pendentes.filter { it.horarios.contains(primeiraHora) }
-    }
-
-    fun guardarMedicamento(
-        id: Long?,
-        utenteId: Long,
-        nome: String,
-        dose: String,
-        horarios: List<String>,
-        stockAtual: Int,
-        stockMinimo: Int
-    ) {
-        if (id == null) {
-            val novoId = (medicamentos.maxOfOrNull { it.id } ?: 0L) + 1L
-            medicamentos.add(
-                MedicamentoUi(
-                    id = novoId,
-                    utenteId = utenteId,
-                    nome = nome,
-                    dose = dose,
-                    horarios = horarios,
-                    stockAtual = stockAtual,
-                    stockMinimo = stockMinimo
-                )
-            )
-        } else {
-            val idx = medicamentos.indexOfFirst { it.id == id }
-            if (idx >= 0) {
-                medicamentos[idx] = medicamentos[idx].copy(
-                    nome = nome,
-                    dose = dose,
-                    horarios = horarios,
-                    stockAtual = stockAtual,
-                    stockMinimo = stockMinimo
-                )
+    LaunchedEffect(activeSessionRole) {
+        when (activeSessionRole) {
+            ActiveSessionRole.DISCONNECTED -> {
+                notificationPromptedThisSession = false
+                patientBackStack.clear()
+                patientBackStack.add(PatientRoute.Home)
             }
-        }
-    }
 
-    fun guardarConsulta(
-        id: Long?,
-        utenteId: Long,
-        especialidade: String,
-        data: String,
-        hora: String,
-        local: String
-    ) {
-        if (id == null) {
-            val novoId = (consultas.maxOfOrNull { it.id } ?: 0L) + 1L
-            consultas.add(
-                ConsultaUi(
-                    id = novoId,
-                    utenteId = utenteId,
-                    especialidade = especialidade,
-                    data = data,
-                    dataCurta = extrairDataCurta(data),
-                    hora = hora,
-                    local = local,
-                    isProxima = true
-                )
-            )
-        } else {
-            val idx = consultas.indexOfFirst { it.id == id }
-            if (idx >= 0) {
-                consultas[idx] = consultas[idx].copy(
-                    especialidade = especialidade,
-                    data = data,
-                    dataCurta = extrairDataCurta(data),
-                    hora = hora,
-                    local = local
-                )
-            }
-        }
-    }
-
-    fun registarTensao(utenteId: Long, maxima: Int, minima: Int) {
-        val novoId = (registosTensao.maxOfOrNull { it.id } ?: 0L) + 1L
-        val agora = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.forLanguageTag("pt-PT"))
-            .format(Date())
-        registosTensao.add(
-            0,
-            RegistoTensaoUi(
-                id = novoId,
-                utenteId = utenteId,
-                dataHora = agora,
-                maxima = maxima,
-                minima = minima
-            )
-        )
-    }
-
-    when (currentRoute) {
-        AppRoute.SELECAO_PERFIL -> {
-            SelecaoPerfilScreen(
-                onSelecionarUtente = {
-                    isFluxoAutonomo = false
-                    currentRoute = AppRoute.PIN_UTENTE
-                },
-                onSelecionarAutonomo = {
-                    isFluxoAutonomo = true
-                    currentRoute = AppRoute.AUTH_LOGIN
-                },
-                onSelecionarCuidador = {
-                    isFluxoAutonomo = false
-                    currentRoute = AppRoute.AUTH_LOGIN
+            ActiveSessionRole.CAREGIVER -> {
+                authBackStack.clear()
+                authBackStack.add(AuthRoute.RoleSelection)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPromptedThisSession) {
+                    val hasPermission = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (!hasPermission) {
+                        notificationPromptedThisSession = true
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 }
-            )
-        }
+            }
 
-        AppRoute.PIN_UTENTE -> {
-            PinUtenteScreen(
-                codigoEsperado = definicoesCuidador.codigoCuidador,
-                onVoltar = { currentRoute = AppRoute.SELECAO_PERFIL },
-                onPinValido = { currentRoute = AppRoute.UTENTE_HOME }
-            )
+            ActiveSessionRole.DEPENDENT_PATIENT,
+            ActiveSessionRole.AUTONOMOUS_PATIENT -> {
+                authBackStack.clear()
+                authBackStack.add(AuthRoute.RoleSelection)
+            }
         }
+    }
 
-        AppRoute.AUTH_LOGIN -> {
-            CuidadorLoginScreen(
-                isAutonomo = isFluxoAutonomo,
-                onVoltar = { currentRoute = AppRoute.SELECAO_PERFIL },
-                onLoginSucesso = {
-                    currentRoute = if (isFluxoAutonomo) AppRoute.AUTONOMO_HOME else AppRoute.CUIDADOR_MAIN
-                },
-                onIrParaRegisto = { currentRoute = AppRoute.AUTH_REGISTO }
-            )
+    val activePatientForMonitor = patients.firstOrNull()
+    val isPatientRole = activeSessionRole == ActiveSessionRole.DEPENDENT_PATIENT ||
+        activeSessionRole == ActiveSessionRole.AUTONOMOUS_PATIENT
+    val isAutonomousMonitor = activeSessionRole == ActiveSessionRole.AUTONOMOUS_PATIENT
+    val monitorSosPhone = if (isAutonomousMonitor) autonomousProfile.sosPhone else ""
+    val monitorTarget = if (isPatientRole && activePatientForMonitor != null) {
+        val enabled = if (isAutonomousMonitor) {
+            autonomousProfile.fallDetectionEnabled
+        } else {
+            activePatientForMonitor.fallDetectionEnabled
         }
+        if (enabled) activePatientForMonitor else null
+    } else {
+        null
+    }
 
-        AppRoute.AUTH_REGISTO -> {
-            CuidadorRegistoScreen(
-                isAutonomo = isFluxoAutonomo,
-                onVoltar = { currentRoute = AppRoute.AUTH_LOGIN },
-                onAvancarParaConfirmacaoSms = { nome, telefone, telefoneSos ->
-                    telefonePendenteSms = telefone
-                    if (isFluxoAutonomo) {
-                        perfilAutonomo = perfilAutonomo.copy(
-                            nome = nome,
-                            telefone = telefone,
-                            telefoneSos = telefoneSos.ifBlank { perfilAutonomo.telefoneSos }
-                        )
+    LaunchedEffect(
+        monitorTarget?.id,
+        monitorTarget?.name,
+        isAutonomousMonitor,
+        monitorSosPhone
+    ) {
+        if (monitorTarget != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPromptedThisSession) {
+                val hasPermission = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!hasPermission) {
+                    notificationPromptedThisSession = true
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            try {
+                FallDetectionService.start(
+                    context = context,
+                    patientId = monitorTarget.id,
+                    patientName = monitorTarget.name,
+                    isAutonomous = isAutonomousMonitor,
+                    sosPhone = monitorSosPhone
+                )
+            } catch (_: Exception) {
+            }
+        } else {
+            try {
+                FallDetectionService.stop(context)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    LaunchedEffect(authState.pendingOtp, activeSessionRole) {
+        if (activeSessionRole != ActiveSessionRole.DISCONNECTED) return@LaunchedEffect
+        val pending = authState.pendingOtp
+        val topRoute = authBackStack.lastOrNull()
+        if (pending != null && topRoute !is AuthRoute.VerifyOtp) {
+            authBackStack.add(AuthRoute.VerifyOtp(isAutonomous = pending.isAutonomous))
+        } else if (pending == null && topRoute is AuthRoute.VerifyOtp) {
+            authBackStack.removeAt(authBackStack.lastIndex)
+        }
+    }
+
+    val errorMessageText = authState.errorMessage?.asString()
+    val infoMessageText = authState.infoMessage?.asString()
+
+    when (activeSessionRole) {
+        ActiveSessionRole.DISCONNECTED -> {
+            NavDisplay(
+                modifier = modifier,
+                backStack = authBackStack,
+                onBack = {
+                    if (authBackStack.lastOrNull() is AuthRoute.VerifyOtp) {
+                        viewModel.cancelOtpChallenge()
                     } else {
-                        definicoesCuidador = definicoesCuidador.copy(
-                            nomeCuidador = nome,
-                            telefoneCuidador = telefone
+                        viewModel.clearAuthMessages()
+                    }
+                    if (authBackStack.size > 1) {
+                        authBackStack.removeAt(authBackStack.lastIndex)
+                    }
+                },
+                entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                transitionSpec = { MoniMedNavTransitions.forward() },
+                popTransitionSpec = { MoniMedNavTransitions.pop() },
+                predictivePopTransitionSpec = { MoniMedNavTransitions.pop() },
+                entryProvider = entryProvider {
+                    entry<AuthRoute.RoleSelection> {
+                        RoleSelectionScreen(
+                            onSelectDependentPatient = {
+                                viewModel.clearAuthMessages()
+                                authBackStack.add(AuthRoute.PatientPin)
+                            },
+                            onSelectAutonomousPatient = {
+                                viewModel.clearAuthMessages()
+                                authBackStack.add(AuthRoute.Login(isAutonomous = true))
+                            },
+                            onSelectCaregiver = {
+                                viewModel.clearAuthMessages()
+                                authBackStack.add(AuthRoute.Login(isAutonomous = false))
+                            }
                         )
                     }
-                    currentRoute = AppRoute.AUTH_CONFIRMACAO_SMS
+
+                    entry<AuthRoute.PatientPin> {
+                        PatientPinScreen(
+                            isLoading = authState.isLoading,
+                            errorMessage = errorMessageText,
+                            onConfirmCode = viewModel::linkPatientWithCode,
+                            onNavigateBack = {
+                                viewModel.clearAuthMessages()
+                                if (authBackStack.size > 1) {
+                                    authBackStack.removeAt(authBackStack.lastIndex)
+                                }
+                            }
+                        )
+                    }
+
+                    entry<AuthRoute.Login> { route ->
+                        CaregiverLoginScreen(
+                            isAutonomous = route.isAutonomous,
+                            isLoading = authState.isLoading,
+                            errorMessage = errorMessageText,
+                            infoMessage = infoMessageText,
+                            onRequestOtp = { phone ->
+                                viewModel.requestLoginOtp(phone, isAutonomous = route.isAutonomous)
+                            },
+                            onCreateAccount = {
+                                viewModel.clearAuthMessages()
+                                authBackStack.add(AuthRoute.Register(isAutonomous = route.isAutonomous))
+                            },
+                            onNavigateBack = {
+                                viewModel.clearAuthMessages()
+                                if (authBackStack.size > 1) {
+                                    authBackStack.removeAt(authBackStack.lastIndex)
+                                }
+                            }
+                        )
+                    }
+
+                    entry<AuthRoute.Register> { route ->
+                        CaregiverRegisterScreen(
+                            isAutonomous = route.isAutonomous,
+                            isLoading = authState.isLoading,
+                            errorMessage = errorMessageText,
+                            onRegister = { name, phone, sosPhone ->
+                                viewModel.requestRegistrationOtp(
+                                    name = name,
+                                    rawPhone = phone,
+                                    rawSosPhone = sosPhone,
+                                    isAutonomous = route.isAutonomous
+                                )
+                            },
+                            onNavigateBack = {
+                                viewModel.clearAuthMessages()
+                                if (authBackStack.size > 1) {
+                                    authBackStack.removeAt(authBackStack.lastIndex)
+                                }
+                            }
+                        )
+                    }
+
+                    entry<AuthRoute.VerifyOtp> {
+                        val phoneE164 = authState.pendingOtp?.phoneE164.orEmpty()
+                        OtpVerificationScreen(
+                            phoneE164 = phoneE164,
+                            isLoading = authState.isLoading,
+                            errorMessage = errorMessageText,
+                            infoMessage = infoMessageText,
+                            onVerifyOtp = viewModel::verifyOtpCode,
+                            onResendOtp = viewModel::resendOtpCode,
+                            onChangePhone = {
+                                viewModel.cancelOtpChallenge()
+                                if (authBackStack.size > 1 && authBackStack.lastOrNull() is AuthRoute.VerifyOtp) {
+                                    authBackStack.removeAt(authBackStack.lastIndex)
+                                }
+                            }
+                        )
+                    }
                 }
             )
         }
 
-        AppRoute.AUTH_CONFIRMACAO_SMS -> {
-            ConfirmacaoSmsScreen(
-                telefone = telefonePendenteSms,
-                onVoltar = { currentRoute = AppRoute.AUTH_REGISTO },
-                onConfirmado = {
-                    currentRoute = if (isFluxoAutonomo) AppRoute.AUTONOMO_HOME else AppRoute.CUIDADOR_MAIN
-                }
-            )
-        }
-
-        // ==================== FLUXO UTENTE DEPENDENTE (Pontos 3 a 6) ====================
-        AppRoute.UTENTE_HOME -> {
-            val nomeUtente = utentes.firstOrNull()?.nome ?: "Utente"
-            UtenteHomeScreen(
-                nomeUtente = nomeUtente,
-                proximasTomas = proximasTomasAgrupadas(utentePrincipalId),
-                proximaConsulta = consultas.firstOrNull { it.utenteId == utentePrincipalId && it.isProxima },
-                onMarcarTomasComoTomadas = { lista ->
-                    lista.forEach { med ->
-                        val idx = medicamentos.indexOfFirst { it.id == med.id }
-                        if (idx >= 0) {
-                            medicamentos[idx] = medicamentos[idx].copy(
-                                tomadoHoje = true,
-                                stockAtual = (medicamentos[idx].stockAtual - 1).coerceAtLeast(0)
-                            )
-                        }
-                    }
-                },
-                onAbrirMedicamentos = { currentRoute = AppRoute.UTENTE_MEDICAMENTOS },
-                onAbrirTensao = { currentRoute = AppRoute.UTENTE_TENSAO },
-                onAcionarSos = { abrirSos(AppRoute.UTENTE_HOME) },
-                onSairModoUtente = { currentRoute = AppRoute.SELECAO_PERFIL }
-            )
-        }
-
-        AppRoute.UTENTE_MEDICAMENTOS -> {
-            UtenteMedicamentosScreen(
-                medicamentos = medicamentos.filter { it.utenteId == utentePrincipalId },
-                onVoltar = { currentRoute = AppRoute.UTENTE_HOME },
-                onToggleTomado = { med ->
-                    val idx = medicamentos.indexOfFirst { it.id == med.id }
-                    if (idx >= 0) {
-                        val novoEstado = !medicamentos[idx].tomadoHoje
-                        val novoStock = if (novoEstado) {
-                            (medicamentos[idx].stockAtual - 1).coerceAtLeast(0)
-                        } else {
-                            medicamentos[idx].stockAtual + 1
-                        }
-                        medicamentos[idx] = medicamentos[idx].copy(
-                            tomadoHoje = novoEstado,
-                            stockAtual = novoStock
-                        )
-                    }
-                },
-                onAcionarSos = { abrirSos(AppRoute.UTENTE_MEDICAMENTOS) },
-                podeGerir = false
-            )
-        }
-
-        AppRoute.UTENTE_TENSAO -> {
-            UtenteTensaoScreen(
-                onVoltar = { currentRoute = AppRoute.UTENTE_HOME },
-                onGuardarTensao = { maxima, minima ->
-                    registarTensao(utentePrincipalId, maxima, minima)
-                    currentRoute = AppRoute.UTENTE_HOME
-                },
-                onAcionarSos = { abrirSos(AppRoute.UTENTE_TENSAO) },
-                mostrarSosBar = true
-            )
-        }
-
-        AppRoute.UTENTE_SOS -> {
-            val telefoneDestino = if (isFluxoAutonomo) {
-                perfilAutonomo.telefoneSos.ifBlank { "112" }
-            } else {
-                definicoesCuidador.telefoneCuidador
-            }
-            UtenteSosScreen(
-                telefoneSos = telefoneDestino,
-                onCancelarEstouBem = { currentRoute = previousSosOrigin },
-                onEnviarAgora = {
-                    val novoId = (alertas.maxOfOrNull { it.id } ?: 0L) + 1L
-                    val horaAgora = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                    val quem = if (isFluxoAutonomo) perfilAutonomo.nome else (utentes.firstOrNull()?.nome ?: "Utente")
-                    alertas.add(
-                        0,
-                        AlertaUi(
-                            id = novoId,
-                            utenteId = utentePrincipalId,
-                            tipo = TipoAlerta.SOS,
-                            titulo = "Alerta SOS acionado!",
-                            descricao = "$quem pediu ajuda de emergência.",
-                            hora = "Hoje, $horaAgora"
-                        )
+        ActiveSessionRole.CAREGIVER -> {
+            CaregiverMainScaffold(
+                modifier = modifier,
+                settings = caregiverSettings,
+                needsRemoteReauth = needsRemoteReauth,
+                patients = patients,
+                medications = medications,
+                appointments = appointments,
+                bloodPressureRecords = bloodPressureRecords,
+                alerts = alerts,
+                onSaveSettings = viewModel::saveSettings,
+                onCheckPendingUploads = viewModel::hasPendingUploads,
+                onSavePatient = viewModel::savePatient,
+                onDeletePatient = viewModel::deletePatient,
+                onResetPatientCode = viewModel::resetPatientPairingCode,
+                onSaveMedication = { id, patientId, name, dosage, schedules, currentStock, minimumStock ->
+                    viewModel.saveMedication(
+                        id = id,
+                        patientId = patientId,
+                        name = name,
+                        dosage = dosage,
+                        schedules = schedules,
+                        currentStock = currentStock,
+                        minimumStock = minimumStock
                     )
+                },
+                onDeleteMedication = viewModel::deleteMedication,
+                onSaveAppointment = viewModel::saveAppointment,
+                onDeleteAppointment = viewModel::deleteAppointment,
+                onResolveAlert = viewModel::resolveAlert,
+                onSignOut = viewModel::signOut
+            )
+        }
+
+        ActiveSessionRole.DEPENDENT_PATIENT,
+        ActiveSessionRole.AUTONOMOUS_PATIENT -> {
+            val currentPatient = patients.firstOrNull()
+            val patientId = currentPatient?.id
+            val isAutonomous = activeSessionRole == ActiveSessionRole.AUTONOMOUS_PATIENT
+            val activePatientName = if (isAutonomous) {
+                currentPatient?.name ?: autonomousProfile.name.ifBlank {
+                    stringResource(R.string.label_patient_default)
                 }
-            )
-        }
-
-        // ==================== FLUXO UTENTE AUTÓNOMO (Pontos 10 a 12) ====================
-        AppRoute.AUTONOMO_HOME -> {
-            UtenteHomeScreen(
-                nomeUtente = perfilAutonomo.nome,
-                proximasTomas = proximasTomasAgrupadas(utentePrincipalId),
-                proximaConsulta = consultas.firstOrNull { it.utenteId == utentePrincipalId && it.isProxima },
-                onMarcarTomasComoTomadas = { lista ->
-                    lista.forEach { med ->
-                        val idx = medicamentos.indexOfFirst { it.id == med.id }
-                        if (idx >= 0) {
-                            medicamentos[idx] = medicamentos[idx].copy(
-                                tomadoHoje = true,
-                                stockAtual = (medicamentos[idx].stockAtual - 1).coerceAtLeast(0)
-                            )
-                        }
-                    }
-                },
-                onAbrirMedicamentos = { currentRoute = AppRoute.AUTONOMO_MEDICAMENTOS },
-                onAbrirTensao = { currentRoute = AppRoute.AUTONOMO_TENSAO_HISTORICO },
-                onAcionarSos = { abrirSos(AppRoute.AUTONOMO_HOME) },
-                onSairModoUtente = { currentRoute = AppRoute.SELECAO_PERFIL },
-                isAutonomo = true,
-                onAbrirConsultas = { currentRoute = AppRoute.AUTONOMO_CONSULTAS }
-            )
-        }
-
-        AppRoute.AUTONOMO_MEDICAMENTOS -> {
-            UtenteMedicamentosScreen(
-                medicamentos = medicamentos.filter { it.utenteId == utentePrincipalId },
-                onVoltar = { currentRoute = AppRoute.AUTONOMO_HOME },
-                onToggleTomado = { med ->
-                    val idx = medicamentos.indexOfFirst { it.id == med.id }
-                    if (idx >= 0) {
-                        val novoEstado = !medicamentos[idx].tomadoHoje
-                        val novoStock = if (novoEstado) {
-                            (medicamentos[idx].stockAtual - 1).coerceAtLeast(0)
-                        } else {
-                            medicamentos[idx].stockAtual + 1
-                        }
-                        medicamentos[idx] = medicamentos[idx].copy(
-                            tomadoHoje = novoEstado,
-                            stockAtual = novoStock
-                        )
-                    }
-                },
-                onAcionarSos = { abrirSos(AppRoute.AUTONOMO_MEDICAMENTOS) },
-                podeGerir = true,
-                onVerMedicamento = { med ->
-                    autonomoMedVerId = med.id
-                    currentRoute = AppRoute.AUTONOMO_VER_MEDICAMENTO
-                },
-                onAdicionarMedicamento = {
-                    autonomoMedEditar = null
-                    currentRoute = AppRoute.AUTONOMO_EDIT_MEDICAMENTO
-                }
-            )
-        }
-
-        AppRoute.AUTONOMO_VER_MEDICAMENTO -> {
-            val med = medicamentos.firstOrNull { it.id == autonomoMedVerId }
-            if (med == null) {
-                currentRoute = AppRoute.AUTONOMO_MEDICAMENTOS
             } else {
-                CuidadorVerMedicamentoScreen(
-                    medicamento = med,
-                    onVoltar = { currentRoute = AppRoute.AUTONOMO_MEDICAMENTOS },
-                    onTirarFoto = {},
-                    onEditar = {
-                        autonomoMedEditar = med
-                        currentRoute = AppRoute.AUTONOMO_EDIT_MEDICAMENTO
-                    },
-                    onApagar = {
-                        medicamentos.removeAll { it.id == med.id }
-                        currentRoute = AppRoute.AUTONOMO_MEDICAMENTOS
-                    }
-                )
+                currentPatient?.name ?: stringResource(R.string.label_patient_default)
             }
-        }
 
-        AppRoute.AUTONOMO_EDIT_MEDICAMENTO -> {
-            CuidadorEditMedicamentoScreen(
-                medicamentoExistente = autonomoMedEditar,
-                onVoltar = {
-                    currentRoute = if (autonomoMedEditar != null) {
-                        AppRoute.AUTONOMO_VER_MEDICAMENTO
-                    } else {
-                        AppRoute.AUTONOMO_MEDICAMENTOS
-                    }
-                },
-                onTirarFoto = {},
-                onGuardar = { id, nome, dose, horarios, stockAtual, stockMinimo ->
-                    guardarMedicamento(id, utentePrincipalId, nome, dose, horarios, stockAtual, stockMinimo)
-                    currentRoute = AppRoute.AUTONOMO_MEDICAMENTOS
+            val patientMeds = remember(medications, patientId) {
+                if (patientId != null) {
+                    medications.filter { it.patientId == patientId }
+                } else {
+                    medications
                 }
-            )
-        }
-
-        AppRoute.AUTONOMO_TENSAO_HISTORICO -> {
-            AutonomoTensaoHistoricoScreen(
-                registos = registosTensao.filter { it.utenteId == utentePrincipalId },
-                onVoltar = { currentRoute = AppRoute.AUTONOMO_HOME },
-                onAdicionarTensao = { currentRoute = AppRoute.AUTONOMO_TENSAO_NOVA },
-                onAcionarSos = { abrirSos(AppRoute.AUTONOMO_TENSAO_HISTORICO) }
-            )
-        }
-
-        AppRoute.AUTONOMO_TENSAO_NOVA -> {
-            UtenteTensaoScreen(
-                onVoltar = { currentRoute = AppRoute.AUTONOMO_TENSAO_HISTORICO },
-                onGuardarTensao = { maxima, minima ->
-                    registarTensao(utentePrincipalId, maxima, minima)
-                    currentRoute = AppRoute.AUTONOMO_TENSAO_HISTORICO
-                },
-                onAcionarSos = { abrirSos(AppRoute.AUTONOMO_TENSAO_NOVA) },
-                mostrarSosBar = true
-            )
-        }
-
-        AppRoute.AUTONOMO_CONSULTAS -> {
-            AutonomoConsultasScreen(
-                consultas = consultas.filter { it.utenteId == utentePrincipalId },
-                onVoltar = { currentRoute = AppRoute.AUTONOMO_HOME },
-                onAdicionarConsulta = {
-                    autonomoConsultaEditar = null
-                    currentRoute = AppRoute.AUTONOMO_CONSULTA_FORM
-                },
-                onEditarConsulta = { consulta ->
-                    autonomoConsultaEditar = consulta
-                    currentRoute = AppRoute.AUTONOMO_CONSULTA_FORM
-                },
-                onApagarConsulta = { consulta ->
-                    consultas.removeAll { it.id == consulta.id }
-                },
-                onAcionarSos = { abrirSos(AppRoute.AUTONOMO_CONSULTAS) }
-            )
-        }
-
-        AppRoute.AUTONOMO_CONSULTA_FORM -> {
-            ConsultaFormScreen(
-                consultaExistente = autonomoConsultaEditar,
-                onVoltar = { currentRoute = AppRoute.AUTONOMO_CONSULTAS },
-                onGuardar = { id, especialidade, data, hora, local ->
-                    guardarConsulta(id, utentePrincipalId, especialidade, data, hora, local)
-                    currentRoute = AppRoute.AUTONOMO_CONSULTAS
+            }
+            val patientAppointments = remember(appointments, patientId) {
+                if (patientId != null) {
+                    appointments.filter { it.patientId == patientId }
+                } else {
+                    appointments
                 }
-            )
-        }
+            }
+            val patientBp = remember(bloodPressureRecords, patientId) {
+                if (patientId != null) {
+                    bloodPressureRecords.filter { it.patientId == patientId }
+                } else {
+                    bloodPressureRecords
+                }
+            }
 
-        // ==================== FLUXO CUIDADOR MULTI-UTENTE (Pontos 13 a 18) ====================
-        AppRoute.CUIDADOR_MAIN -> {
-            CuidadorMainScaffold(
-                definicoes = definicoesCuidador,
-                utentes = utentes,
-                medicamentos = medicamentos,
-                consultas = consultas,
-                registosTensao = registosTensao,
-                alertas = alertas,
-                onCopiarCodigo = ::copiarCodigoParaClipboard,
-                onGuardarUtente = { id, nome, idade, morada, telefone ->
-                    if (id == null) {
-                        val novoId = (utentes.maxOfOrNull { it.id } ?: 0L) + 1L
-                        utentes.add(
-                            UtenteUi(
-                                id = novoId,
-                                nome = nome,
-                                idade = idade,
-                                morada = morada,
-                                telefone = telefone
-                            )
+            fun popPatientRoute() {
+                if (patientBackStack.size > 1) {
+                    patientBackStack.removeAt(patientBackStack.lastIndex)
+                }
+            }
+
+            NavDisplay(
+                modifier = modifier,
+                backStack = patientBackStack,
+                onBack = ::popPatientRoute,
+                entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                transitionSpec = { MoniMedNavTransitions.forward() },
+                popTransitionSpec = { MoniMedNavTransitions.pop() },
+                predictivePopTransitionSpec = { MoniMedNavTransitions.pop() },
+                entryProvider = entryProvider {
+                    entry<PatientRoute.Home> {
+                        PatientHomeScreen(
+                            patientName = activePatientName,
+                            isAutonomous = isAutonomous,
+                            autonomousSosPhone = autonomousProfile.sosPhone,
+                            autonomousFallDetectionEnabled = autonomousProfile.fallDetectionEnabled,
+                            fallDetectionEnabled = if (isAutonomous) {
+                                autonomousProfile.fallDetectionEnabled
+                            } else {
+                                currentPatient?.fallDetectionEnabled ?: true
+                            },
+                            dependentPairingCode = if (!isAutonomous) {
+                                currentPatient?.patientCode.orEmpty()
+                            } else {
+                                ""
+                            },
+                            needsRemoteReauth = needsRemoteReauth,
+                            medications = patientMeds,
+                            nextAppointment = patientAppointments.firstOrNull { it.isUpcoming },
+                            latestBloodPressure = patientBp.firstOrNull(),
+                            onOpenMedications = { patientBackStack.add(PatientRoute.Medications) },
+                            onMarkNextDoseGroup = { slot, meds -> viewModel.markDosesForSlot(slot, meds) },
+                            onOpenBloodPressure = { patientBackStack.add(PatientRoute.BloodPressure) },
+                            onOpenAppointments = {
+                                patientBackStack.add(PatientRoute.AutonomousAppointments)
+                            },
+                            onOpenSos = { patientBackStack.add(PatientRoute.Sos) },
+                            onUpdateSosPhone = viewModel::updateAutonomousSosPhone,
+                            onUpdateFallDetection = viewModel::updateAutonomousFallDetection,
+                            onCheckPendingUploads = viewModel::hasPendingUploads,
+                            onSignOut = viewModel::signOut
                         )
-                    } else {
-                        val idx = utentes.indexOfFirst { it.id == id }
-                        if (idx >= 0) {
-                            utentes[idx] = utentes[idx].copy(
-                                nome = nome,
-                                idade = idade,
-                                morada = morada,
-                                telefone = telefone
+                    }
+
+                    entry<PatientRoute.Medications> {
+                        PatientMedicationsScreen(
+                            medications = patientMeds,
+                            onToggleTaken = viewModel::toggleMedicationTaken,
+                            onAddMedication = if (isAutonomous && patientId != null) {
+                                { patientBackStack.add(PatientRoute.AutonomousEditMedication(null)) }
+                            } else {
+                                null
+                            },
+                            onEditMedication = if (isAutonomous) {
+                                { med -> patientBackStack.add(PatientRoute.AutonomousEditMedication(med.id)) }
+                            } else {
+                                null
+                            },
+                            onOpenSos = { patientBackStack.add(PatientRoute.Sos) },
+                            onNavigateBack = ::popPatientRoute
+                        )
+                    }
+
+                    entry<PatientRoute.BloodPressure> {
+                        PatientBloodPressureScreen(
+                            latestRecord = patientBp.firstOrNull(),
+                            onRecordBloodPressure = { sys, dia ->
+                                if (patientId != null) {
+                                    viewModel.recordBloodPressure(patientId, sys, dia)
+                                }
+                            },
+                            onOpenHistory = if (isAutonomous) {
+                                { patientBackStack.add(PatientRoute.AutonomousBpHistory) }
+                            } else {
+                                null
+                            },
+                            onOpenSos = { patientBackStack.add(PatientRoute.Sos) },
+                            onNavigateBack = ::popPatientRoute
+                        )
+                    }
+
+                    entry<PatientRoute.AutonomousBpHistory> {
+                        AutonomousBloodPressureHistoryScreen(
+                            records = patientBp,
+                            onOpenSos = { patientBackStack.add(PatientRoute.Sos) },
+                            onNavigateBack = ::popPatientRoute
+                        )
+                    }
+
+                    entry<PatientRoute.AutonomousAppointments> {
+                        AutonomousAppointmentsScreen(
+                            appointments = patientAppointments,
+                            onAddAppointment = {
+                                patientBackStack.add(PatientRoute.AutonomousEditAppointment(null))
+                            },
+                            onEditAppointment = { appointment ->
+                                patientBackStack.add(PatientRoute.AutonomousEditAppointment(appointment.id))
+                            },
+                            onDeleteAppointment = viewModel::deleteAppointment,
+                            onOpenSos = { patientBackStack.add(PatientRoute.Sos) },
+                            onNavigateBack = ::popPatientRoute
+                        )
+                    }
+
+                    entry<PatientRoute.AutonomousEditMedication> { route ->
+                        val existing = route.medicationId?.let { id ->
+                            medications.firstOrNull { it.id == id }
+                        }
+                        val targetPatientId = existing?.patientId ?: patientId
+                        if ((route.medicationId != null && existing == null) || targetPatientId == null) {
+                            LaunchedEffect(route) { popPatientRoute() }
+                        } else {
+                            CaregiverEditMedicationScreen(
+                                existingMedication = existing,
+                                patients = patients,
+                                initialPatientId = targetPatientId,
+                                showPatientSelector = false,
+                                onSave = { pId, name, dosage, schedules, currentStock, minimumStock ->
+                                    viewModel.saveMedication(
+                                        id = existing?.id,
+                                        patientId = pId,
+                                        name = name,
+                                        dosage = dosage,
+                                        schedules = schedules,
+                                        currentStock = currentStock,
+                                        minimumStock = minimumStock
+                                    )
+                                    popPatientRoute()
+                                },
+                                onNavigateBack = ::popPatientRoute
                             )
                         }
                     }
-                },
-                onApagarUtente = { utente ->
-                    utentes.removeAll { it.id == utente.id }
-                    medicamentos.removeAll { it.utenteId == utente.id }
-                    consultas.removeAll { it.utenteId == utente.id }
-                    registosTensao.removeAll { it.utenteId == utente.id }
-                    alertas.removeAll { it.utenteId == utente.id }
-                },
-                onGuardarMedicamento = ::guardarMedicamento,
-                onApagarMedicamento = { med -> medicamentos.removeAll { it.id == med.id } },
-                onTirarFoto = {},
-                onGuardarConsulta = ::guardarConsulta,
-                onApagarConsulta = { consulta -> consultas.removeAll { it.id == consulta.id } },
-                onAdicionarTensao = ::registarTensao,
-                onPartilharTensao = ::partilharTexto,
-                onGuardarDefinicoes = { quedas ->
-                    definicoesCuidador = definicoesCuidador.copy(detecaoQuedasAtiva = quedas)
-                },
-                onTerminarSessao = { currentRoute = AppRoute.SELECAO_PERFIL }
+
+                    entry<PatientRoute.AutonomousEditAppointment> { route ->
+                        val existing = route.appointmentId?.let { id ->
+                            appointments.firstOrNull { it.id == id }
+                        }
+                        val targetPatientId = existing?.patientId ?: patientId
+                        if ((route.appointmentId != null && existing == null) || targetPatientId == null) {
+                            LaunchedEffect(route) { popPatientRoute() }
+                        } else {
+                            AppointmentFormScreen(
+                                existingAppointment = existing,
+                                patients = patients,
+                                initialPatientId = targetPatientId,
+                                showPatientSelector = false,
+                                onSave = { pId, specialty, date, time, location, notes ->
+                                    viewModel.saveAppointment(
+                                        existing?.id,
+                                        pId,
+                                        specialty,
+                                        date,
+                                        time,
+                                        location,
+                                        notes
+                                    )
+                                    popPatientRoute()
+                                },
+                                onNavigateBack = ::popPatientRoute
+                            )
+                        }
+                    }
+
+                    entry<PatientRoute.Sos> {
+                        PatientSosScreen(
+                            patientName = activePatientName,
+                            isAutonomous = isAutonomous,
+                            sosPhone = autonomousProfile.sosPhone,
+                            onSendSosNow = {
+                                if (patientId != null) {
+                                    viewModel.sendSosAlert(patientId, activePatientName)
+                                }
+                            },
+                            onCancel = ::popPatientRoute
+                        )
+                    }
+                }
             )
         }
     }
-}
-
-private fun extrairDataCurta(data: String): String {
-    val partes = data.split("/", "-")
-    if (partes.size >= 2) {
-        val dia = partes[0].padStart(2, '0')
-        val mes = when (partes[1].toIntOrNull()) {
-            1 -> "Jan"
-            2 -> "Fev"
-            3 -> "Mar"
-            4 -> "Abr"
-            5 -> "Mai"
-            6 -> "Jun"
-            7 -> "Jul"
-            8 -> "Ago"
-            9 -> "Set"
-            10 -> "Out"
-            11 -> "Nov"
-            12 -> "Dez"
-            else -> partes[1]
-        }
-        return "$dia $mes"
-    }
-    return data.take(6)
 }

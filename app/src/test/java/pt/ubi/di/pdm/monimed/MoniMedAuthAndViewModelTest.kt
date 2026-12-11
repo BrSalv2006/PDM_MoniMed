@@ -1,0 +1,633 @@
+package pt.ubi.di.pdm.monimed
+
+import androidx.lifecycle.SavedStateHandle
+import io.github.jan.supabase.auth.exception.AuthErrorCode
+import io.github.jan.supabase.auth.status.SessionStatus
+import io.github.jan.supabase.auth.user.UserInfo
+import io.github.jan.supabase.auth.user.UserSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import pt.ubi.di.pdm.monimed.data.local.AlertDao
+import pt.ubi.di.pdm.monimed.data.local.AlertEntity
+import pt.ubi.di.pdm.monimed.data.local.AppointmentDao
+import pt.ubi.di.pdm.monimed.data.local.AppointmentEntity
+import pt.ubi.di.pdm.monimed.data.local.BloodPressureDao
+import pt.ubi.di.pdm.monimed.data.local.BloodPressureEntity
+import pt.ubi.di.pdm.monimed.data.local.DoseDao
+import pt.ubi.di.pdm.monimed.data.local.DoseEntity
+import pt.ubi.di.pdm.monimed.data.local.MedicationDao
+import pt.ubi.di.pdm.monimed.data.local.MedicationEntity
+import pt.ubi.di.pdm.monimed.data.local.PatientDao
+import pt.ubi.di.pdm.monimed.data.local.PatientEntity
+import pt.ubi.di.pdm.monimed.data.local.UserProfileDao
+import pt.ubi.di.pdm.monimed.data.local.UserProfileEntity
+import pt.ubi.di.pdm.monimed.data.repository.AccountRoleMismatchException
+import pt.ubi.di.pdm.monimed.data.repository.MoniMedLocalStore
+import pt.ubi.di.pdm.monimed.data.repository.MoniMedRepository
+import pt.ubi.di.pdm.monimed.data.repository.extractShortDate
+import pt.ubi.di.pdm.monimed.data.repository.toUi
+import pt.ubi.di.pdm.monimed.data.sync.AuthenticatedUserSummary
+import pt.ubi.di.pdm.monimed.data.sync.MoniMedBackend
+import pt.ubi.di.pdm.monimed.data.sync.formatPhoneForDisplay
+import pt.ubi.di.pdm.monimed.data.sync.normalizePortuguesePhone
+import pt.ubi.di.pdm.monimed.ui.state.ActiveSessionRole
+import pt.ubi.di.pdm.monimed.ui.state.UiText
+import pt.ubi.di.pdm.monimed.ui.viewmodel.MoniMedViewModel
+import pt.ubi.di.pdm.monimed.ui.viewmodel.mapAuthErrorSlug
+import pt.ubi.di.pdm.monimed.ui.viewmodel.mapAuthFailureToUiText
+import java.io.IOException
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MoniMedAuthAndViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `normalizePortuguesePhone defaults 9-digit PT numbers to +351 and validates E164`() {
+        assertEquals("+351912345678", normalizePortuguesePhone("912 345 678"))
+        assertEquals("+351275123456", normalizePortuguesePhone("275-123-456"))
+        assertEquals("+351912345678", normalizePortuguesePhone("00351 912 345 678"))
+        assertEquals("+34612345678", normalizePortuguesePhone("+34 612 345 678"))
+        assertNull(normalizePortuguesePhone("123"))
+        assertNull(normalizePortuguesePhone(""))
+        assertNull(normalizePortuguesePhone("abc912345"))
+        assertEquals("+351 912 345 678", formatPhoneForDisplay("+351912345678"))
+    }
+
+    @Test
+    fun `extractShortDate formats Portuguese short month labels cleanly`() {
+        val nov = extractShortDate("24/11/2026")
+        assertTrue(nov.startsWith("24 "))
+        assertTrue(nov.contains("Nov", ignoreCase = true))
+
+        val feb = extractShortDate("05-02-2026")
+        assertTrue(feb.startsWith("05 "))
+        assertTrue(feb.contains("Fev", ignoreCase = true))
+    }
+
+    @Test
+    fun `repository markDosesForSlot and toggleMedicationTaken update doses accurately`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend()
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+
+        val med = MedicationEntity(
+            id = "med-1",
+            patientId = "pat-1",
+            name = "Metformina",
+            dosage = "850 mg",
+            schedules = listOf("08:00", "20:00"),
+            currentStock = 10,
+            minimumStock = 2
+        )
+        fakeDb.medications.upsert(med)
+
+        val today = "2026-12-06"
+        repo.markDosesForSlot("08:00", listOf(med.toUi()), doseDate = today)
+
+        val afterMorning = repo.observeDosesByDate(today).first()
+        assertEquals(1, afterMorning.size)
+        assertEquals("08:00", afterMorning.first().scheduledTime)
+        assertTrue(afterMorning.first().taken)
+        assertFalse(med.toUi(afterMorning).takenToday)
+
+        val fallbackMed = MedicationEntity(
+            id = "med-2",
+            patientId = "pat-1",
+            name = "Vitamina D",
+            dosage = "1000 UI",
+            schedules = emptyList(),
+            currentStock = 5,
+            minimumStock = 1
+        )
+        fakeDb.medications.upsert(fallbackMed)
+
+        repo.toggleMedicationTaken(fallbackMed.toUi(), doseDate = today)
+        val takenFallback = repo.observeDosesByDate(today).first().first { it.medicationId == "med-2" }
+        assertEquals("08:00", takenFallback.scheduledTime)
+        assertTrue(takenFallback.taken)
+
+        repo.toggleMedicationTaken(fallbackMed.toUi(listOf(takenFallback)), doseDate = today)
+        val undoneFallback = repo.observeDosesByDate(today).first().first { it.medicationId == "med-2" }
+        assertFalse(undoneFallback.taken)
+        assertNull(undoneFallback.takenAt)
+    }
+
+    @Test
+    fun `repository verifyPhoneOtpAndCompleteAuth enforces role match and bootstraps autonomous profile`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend()
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+
+        fakeBackend.remoteProfileToReturn = UserProfileEntity(
+            id = "user-1",
+            profileType = "CAREGIVER",
+            name = "Ana",
+            phone = "+351912345678",
+            caregiverCode = "654321"
+        )
+        fakeBackend.nextAuthenticatedUser = AuthenticatedUserSummary(id = "user-1", isAnonymous = false)
+
+        var roleMismatchCaught = false
+        try {
+            repo.verifyPhoneOtpAndCompleteAuth(
+                e164Phone = "+351912345678",
+                otpCode = "123456",
+                isAutonomous = true
+            )
+        } catch (_: AccountRoleMismatchException) {
+            roleMismatchCaught = true
+        }
+        assertTrue(roleMismatchCaught)
+        assertTrue(fakeBackend.signOutCalled)
+
+        fakeBackend.remoteProfileToReturn = null
+        fakeBackend.signOutCalled = false
+        fakeBackend.nextAuthenticatedUser = AuthenticatedUserSummary(
+            id = "user-2",
+            isAnonymous = false,
+            metadataName = "Sr. António",
+            metadataPhone = "+351961112233",
+            metadataSosPhone = "+351919998877"
+        )
+
+        repo.verifyPhoneOtpAndCompleteAuth(
+            e164Phone = "+351961112233",
+            otpCode = "123456",
+            isAutonomous = true
+        )
+
+        val savedProfile = repo.observeCurrentProfile().first()
+        assertNotNull(savedProfile)
+        assertEquals("AUTONOMOUS", savedProfile?.profileType)
+        assertEquals("+351919998877", savedProfile?.sosPhone)
+        val selfPatient = repo.observePatients().first()
+        assertEquals(1, selfPatient.size)
+        assertEquals("Sr. António", selfPatient.first().name)
+    }
+
+    @Test
+    fun `viewModel phone OTP flow validates inputs, transitions pendingOtp, and resolves session role`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend()
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+        val viewModel = MoniMedViewModel(repo, SavedStateHandle())
+        val collectJob = launchCollecting(viewModel.activeSessionRole)
+
+        viewModel.requestLoginOtp("12", isAutonomous = false)
+        assertEquals(
+            UiText.StringResource(R.string.auth_error_invalid_phone_format),
+            viewModel.authState.value.errorMessage
+        )
+        assertNull(fakeBackend.lastRequestedPhone)
+
+        viewModel.requestLoginOtp("912 345 678", isAutonomous = false)
+        advanceUntilIdle()
+
+        assertEquals("+351912345678", fakeBackend.lastRequestedPhone)
+        assertFalse(fakeBackend.lastCreateUserFlag ?: true)
+        assertEquals("+351912345678", viewModel.authState.value.pendingOtp?.phoneE164)
+
+        viewModel.verifyOtpCode("12ab")
+        assertEquals(
+            UiText.StringResource(R.string.auth_error_invalid_otp_format),
+            viewModel.authState.value.errorMessage
+        )
+        assertNotNull(viewModel.authState.value.pendingOtp)
+
+        fakeBackend.nextAuthenticatedUser = AuthenticatedUserSummary(
+            id = "caregiver-1",
+            isAnonymous = false,
+            metadataName = "Maria",
+            metadataPhone = "+351912345678"
+        )
+        viewModel.verifyOtpCode("123456")
+        advanceUntilIdle()
+
+        assertNull(viewModel.authState.value.pendingOtp)
+        assertEquals(ActiveSessionRole.CAREGIVER, viewModel.activeSessionRole.value)
+
+        viewModel.signOut()
+        advanceUntilIdle()
+        assertEquals(ActiveSessionRole.DISCONNECTED, viewModel.activeSessionRole.value)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `caregiver signOut clears local tables and linking dependent patient resolves to DEPENDENT_PATIENT`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend()
+        fakeBackend.onLinkPatient = {
+            fakeDb.patientsFlow.value = listOf(
+                PatientEntity(
+                    id = "pat-dep-1",
+                    caregiverId = "caregiver-2",
+                    patientAuthId = "anon-user-1",
+                    patientCode = "654321",
+                    name = "Sr. Manuel",
+                    age = 78,
+                    address = "Covilhã",
+                    phone = "+351912000111"
+                )
+            )
+        }
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+        val viewModel = MoniMedViewModel(repo, SavedStateHandle())
+        val collectJob = launchCollecting(viewModel.activeSessionRole)
+
+        fakeBackend.nextAuthenticatedUser = AuthenticatedUserSummary(
+            id = "caregiver-1",
+            isAnonymous = false,
+            metadataName = "Maria",
+            metadataPhone = "+351912345678"
+        )
+        viewModel.requestLoginOtp("912 345 678", isAutonomous = false)
+        advanceUntilIdle()
+        viewModel.verifyOtpCode("123456")
+        advanceUntilIdle()
+        repo.savePatient(id = null, name = "Utente Cuidador", age = 80, address = "Rua A", phone = "911222333")
+        advanceUntilIdle()
+
+        assertEquals(ActiveSessionRole.CAREGIVER, viewModel.activeSessionRole.value)
+        assertEquals(1, repo.observePatients().first().size)
+
+        viewModel.signOut()
+        advanceUntilIdle()
+
+        assertEquals(ActiveSessionRole.DISCONNECTED, viewModel.activeSessionRole.value)
+        assertNull(repo.observeCurrentProfile().first())
+        assertTrue(repo.observePatients().first().isEmpty())
+
+        // Invalid PIN must keep user disconnected rather than restoring the previous caregiver role.
+        viewModel.linkPatientWithCode("12")
+        advanceUntilIdle()
+        assertEquals(ActiveSessionRole.DISCONNECTED, viewModel.activeSessionRole.value)
+
+        viewModel.linkPatientWithCode("654321")
+        advanceUntilIdle()
+
+        assertEquals(ActiveSessionRole.DEPENDENT_PATIENT, viewModel.activeSessionRole.value)
+        assertNull(repo.observeCurrentProfile().first())
+        assertEquals("Sr. Manuel", repo.observePatients().first().single().name)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `mapAuthFailureToUiText never leaks raw backend strings and maps structured errors to PT-PT`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend()
+        fakeBackend.requestOtpError = IllegalStateException(
+            "Error sending confirmation OTP to provider: Twilio account SID AC9999 not found"
+        )
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+        val viewModel = MoniMedViewModel(repo, SavedStateHandle())
+
+        viewModel.requestLoginOtp("912 345 678", isAutonomous = false)
+        advanceUntilIdle()
+
+        val displayed = viewModel.authState.value.errorMessage
+        assertTrue(displayed is UiText.StringResource)
+        assertEquals(UiText.StringResource(R.string.auth_error_otp_send_generic), displayed)
+
+        assertEquals(
+            UiText.StringResource(R.string.auth_error_sms_service_unavailable),
+            mapAuthErrorSlug(AuthErrorCode.SmsSendFailed, null, R.string.auth_error_otp_send_generic)
+        )
+        assertEquals(
+            UiText.StringResource(R.string.auth_error_phone_not_registered),
+            mapAuthErrorSlug(null, "otp_disabled", R.string.auth_error_otp_send_generic)
+        )
+        assertEquals(
+            UiText.StringResource(R.string.auth_error_phone_already_registered),
+            mapAuthErrorSlug(AuthErrorCode.PhoneExists, null, R.string.auth_error_register_generic)
+        )
+        assertEquals(
+            UiText.StringResource(R.string.auth_error_rate_limited),
+            mapAuthErrorSlug(AuthErrorCode.OverSmsSendRateLimit, null, R.string.auth_error_otp_send_generic)
+        )
+        assertEquals(
+            UiText.StringResource(R.string.auth_error_network_unavailable),
+            mapAuthFailureToUiText(IOException("https://secret.supabase.co failed"), R.string.auth_error_otp_send_generic)
+        )
+        assertEquals(
+            UiText.StringResource(R.string.auth_error_network_unavailable),
+            mapAuthFailureToUiText(IOException("offline"), R.string.auth_error_invalid_pin, isLinkingFlow = true)
+        )
+        assertEquals(
+            UiText.StringResource(R.string.auth_error_invalid_pin),
+            mapAuthFailureToUiText(IllegalStateException("bad code"), R.string.auth_error_invalid_pin, isLinkingFlow = true)
+        )
+    }
+
+    @Test
+    fun `resolveAlert and fallDetection settings update repository state cleanly`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend()
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+
+        fakeBackend.nextAuthenticatedUser = AuthenticatedUserSummary(
+            id = "caregiver-1",
+            isAnonymous = false,
+            metadataName = "Maria",
+            metadataPhone = "+351912345678"
+        )
+        repo.verifyPhoneOtpAndCompleteAuth("+351912345678", "123456", isAutonomous = false)
+        repo.savePatient(null, "Utente 1", 75, "Covilhã", "912000111")
+        val patientId = repo.observePatients().first().single().id
+
+        repo.sendSosAlert(patientId, "Utente 1")
+        val alertId = repo.observeAlerts().first().single().id
+        assertFalse(repo.observeAlerts().first().single().resolved)
+
+        repo.resolveAlert(alertId)
+        assertTrue(repo.observeAlerts().first().single().resolved)
+
+        repo.saveSettings(fallDetectionEnabled = false)
+        assertFalse(repo.observeCurrentProfile().first()?.fallDetectionEnabled ?: true)
+        assertFalse(repo.observePatients().first().single().fallDetectionEnabled)
+    }
+
+    @Test
+    fun `failed remote cleanup on signOut never blocks relink or triggers premature sync`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend().apply {
+            failOnSignOut = true
+            onLinkPatient = {
+                fakeDb.patientsFlow.value = listOf(
+                    PatientEntity(
+                        id = "pat-dep-2",
+                        caregiverId = "caregiver-1",
+                        patientAuthId = "anon-user-2",
+                        patientCode = "654321",
+                        name = "D. Rosa",
+                        age = 82
+                    )
+                )
+            }
+        }
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+        val viewModel = MoniMedViewModel(repo, SavedStateHandle())
+        val collectJob = launchCollecting(viewModel.activeSessionRole)
+
+        fakeBackend.nextAuthenticatedUser = AuthenticatedUserSummary(
+            id = "caregiver-1",
+            isAnonymous = false,
+            metadataName = "Maria",
+            metadataPhone = "+351912345678"
+        )
+        viewModel.requestLoginOtp("912 345 678", isAutonomous = false)
+        advanceUntilIdle()
+        viewModel.verifyOtpCode("123456")
+        advanceUntilIdle()
+        assertEquals(ActiveSessionRole.CAREGIVER, viewModel.activeSessionRole.value)
+
+        val syncCallsBeforeSignOut = fakeBackend.startSyncCount
+        viewModel.signOut()
+        advanceUntilIdle()
+        assertEquals(ActiveSessionRole.DISCONNECTED, viewModel.activeSessionRole.value)
+        assertEquals(syncCallsBeforeSignOut, fakeBackend.startSyncCount)
+
+        viewModel.linkPatientWithCode("654321")
+        advanceUntilIdle()
+        assertEquals(ActiveSessionRole.DEPENDENT_PATIENT, viewModel.activeSessionRole.value)
+        assertEquals("D. Rosa", repo.observePatients().first().single().name)
+
+        collectJob.cancel()
+    }
+
+    private fun TestScope.launchCollecting(flow: Flow<*>) = backgroundScope.launch {
+        flow.collect()
+    }
+}
+
+private class FakeLocalDatabase {
+    val profiles = MutableStateFlow<UserProfileEntity?>(null)
+    val patientsFlow = MutableStateFlow<List<PatientEntity>>(emptyList())
+    val medicationsFlow = MutableStateFlow<List<MedicationEntity>>(emptyList())
+    val dosesFlow = MutableStateFlow<List<DoseEntity>>(emptyList())
+    val appointmentsFlow = MutableStateFlow<List<AppointmentEntity>>(emptyList())
+    val bpFlow = MutableStateFlow<List<BloodPressureEntity>>(emptyList())
+    val alertsFlow = MutableStateFlow<List<AlertEntity>>(emptyList())
+
+    val userProfiles = object : UserProfileDao {
+        override fun observeCurrentProfile(): Flow<UserProfileEntity?> = profiles
+        override suspend fun upsert(profile: UserProfileEntity) {
+            profiles.value = profile
+        }
+        override suspend fun deleteAll() {
+            profiles.value = null
+        }
+    }
+
+    val patients = object : PatientDao {
+        override fun observeAll(): Flow<List<PatientEntity>> = patientsFlow
+        override suspend fun getById(id: String): PatientEntity? = patientsFlow.value.firstOrNull { it.id == id }
+        override suspend fun upsert(patient: PatientEntity) {
+            patientsFlow.value = patientsFlow.value.filterNot { it.id == patient.id } + patient
+        }
+        override suspend fun deleteById(id: String) {
+            patientsFlow.value = patientsFlow.value.filterNot { it.id == id }
+        }
+        override suspend fun deleteAll() {
+            patientsFlow.value = emptyList()
+        }
+    }
+
+    val medications = object : MedicationDao {
+        override fun observeAll(): Flow<List<MedicationEntity>> = medicationsFlow
+        override suspend fun getById(id: String): MedicationEntity? = medicationsFlow.value.firstOrNull { it.id == id }
+        override suspend fun upsert(medication: MedicationEntity) {
+            medicationsFlow.value = medicationsFlow.value.filterNot { it.id == medication.id } + medication
+        }
+        override suspend fun deleteById(id: String) {
+            medicationsFlow.value = medicationsFlow.value.filterNot { it.id == id }
+        }
+        override suspend fun deleteAll() {
+            medicationsFlow.value = emptyList()
+        }
+    }
+
+    val doses = object : DoseDao {
+        override fun observeByDate(doseDate: String): Flow<List<DoseEntity>> =
+            dosesFlow.map { list -> list.filter { it.doseDate == doseDate } }
+        override suspend fun upsert(dose: DoseEntity) {
+            dosesFlow.value = dosesFlow.value.filterNot { it.id == dose.id } + dose
+        }
+        override suspend fun deleteAll() {
+            dosesFlow.value = emptyList()
+        }
+    }
+
+    val appointments = object : AppointmentDao {
+        override fun observeAll(): Flow<List<AppointmentEntity>> = appointmentsFlow
+        override suspend fun getById(id: String): AppointmentEntity? = appointmentsFlow.value.firstOrNull { it.id == id }
+        override suspend fun upsert(appointment: AppointmentEntity) {
+            appointmentsFlow.value = appointmentsFlow.value.filterNot { it.id == appointment.id } + appointment
+        }
+        override suspend fun deleteById(id: String) {
+            appointmentsFlow.value = appointmentsFlow.value.filterNot { it.id == id }
+        }
+        override suspend fun deleteAll() {
+            appointmentsFlow.value = emptyList()
+        }
+    }
+
+    val bloodPressure = object : BloodPressureDao {
+        override fun observeAll(): Flow<List<BloodPressureEntity>> = bpFlow
+        override suspend fun upsert(record: BloodPressureEntity) {
+            bpFlow.value = bpFlow.value.filterNot { it.id == record.id } + record
+        }
+        override suspend fun deleteAll() {
+            bpFlow.value = emptyList()
+        }
+    }
+
+    val alerts = object : AlertDao {
+        override fun observeAll(): Flow<List<AlertEntity>> = alertsFlow
+        override suspend fun upsert(alert: AlertEntity) {
+            alertsFlow.value = alertsFlow.value.filterNot { it.id == alert.id } + alert
+        }
+        override suspend fun markResolved(id: String) {
+            alertsFlow.value = alertsFlow.value.map { if (it.id == id) it.copy(resolved = true) else it }
+        }
+        override suspend fun deleteAll() {
+            alertsFlow.value = emptyList()
+        }
+    }
+
+    val store = MoniMedLocalStore(
+        userProfile = userProfiles,
+        patient = patients,
+        medication = medications,
+        dose = doses,
+        appointment = appointments,
+        bloodPressure = bloodPressure,
+        alert = alerts
+    )
+}
+
+private class FakeMoniMedBackend : MoniMedBackend {
+    private val _sessionStatus = MutableStateFlow<SessionStatus>(SessionStatus.NotAuthenticated(false))
+    override val isConfigured: Boolean = false
+    override val sessionStatus: Flow<SessionStatus> = _sessionStatus
+
+    var lastRequestedPhone: String? = null
+    var lastCreateUserFlag: Boolean? = null
+    var lastMetadata: JsonObject? = null
+    var remoteProfileToReturn: UserProfileEntity? = null
+    var nextAuthenticatedUser: AuthenticatedUserSummary? = null
+    var requestOtpError: Throwable? = null
+    var failOnSignOut: Boolean = false
+    var startSyncCount: Int = 0
+    var signOutCalled: Boolean = false
+    var clearLocalCalled: Boolean = false
+    var onLinkPatient: (() -> Unit)? = null
+
+    override fun currentUserOrNull(): AuthenticatedUserSummary? = nextAuthenticatedUser
+
+    override suspend fun ensureDatabaseReady() {}
+    override suspend fun startSync(forceReconnect: Boolean) {
+        startSyncCount++
+    }
+
+    override suspend fun requestPhoneOtp(
+        e164Phone: String,
+        createUser: Boolean,
+        userMetadata: JsonObject?
+    ) {
+        requestOtpError?.let { throw it }
+        lastRequestedPhone = e164Phone
+        lastCreateUserFlag = createUser
+        lastMetadata = userMetadata
+        if (nextAuthenticatedUser == null && createUser) {
+            nextAuthenticatedUser = AuthenticatedUserSummary(
+                id = "generated-user",
+                isAnonymous = false,
+                metadataName = userMetadata?.get("name")?.jsonPrimitive?.contentOrNull,
+                metadataPhone = e164Phone,
+                metadataSosPhone = userMetadata?.get("sos_phone")?.jsonPrimitive?.contentOrNull
+            )
+        }
+    }
+
+    override suspend fun verifyPhoneOtp(e164Phone: String, otpCode: String) {
+        _sessionStatus.value = SessionStatus.Authenticated(
+            UserSession(
+                accessToken = "token",
+                refreshToken = "refresh",
+                expiresIn = 3600,
+                tokenType = "bearer",
+                user = UserInfo(id = nextAuthenticatedUser?.id ?: "user", aud = "authenticated")
+            )
+        )
+    }
+
+    override suspend fun resendPhoneOtp(e164Phone: String) {}
+    override suspend fun fetchRemoteProfile(userId: String): UserProfileEntity? = remoteProfileToReturn
+    override suspend fun fetchRemotePatient(patientId: String): PatientEntity? = null
+    override suspend fun hasRemotePatient(caregiverId: String): Boolean = false
+    override suspend fun updateRemoteFcmToken(userId: String, token: String) {}
+    override suspend fun clearRemoteFcmToken(userId: String) {}
+    override suspend fun linkPatientWithCode(code: String): String {
+        onLinkPatient?.invoke()
+        _sessionStatus.value = SessionStatus.Authenticated(
+            UserSession(
+                accessToken = "anon-token",
+                refreshToken = "anon-refresh",
+                expiresIn = 3600,
+                tokenType = "bearer",
+                user = UserInfo(id = "anon-user-1", aud = "authenticated")
+            )
+        )
+        return "pat-linked"
+    }
+    override suspend fun fetchFcmTokenOrNull(): String? = null
+    override suspend fun hasPendingUploads(): Boolean = false
+
+    override suspend fun clearLocalDatabase() {
+        clearLocalCalled = true
+    }
+
+    override suspend fun signOut() {
+        signOutCalled = true
+        _sessionStatus.value = SessionStatus.NotAuthenticated(true)
+        if (failOnSignOut) throw IOException("simulated offline signOut")
+    }
+
+    override fun close() {}
+}

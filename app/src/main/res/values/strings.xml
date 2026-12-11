@@ -1,3 +1,367 @@
 <resources>
     <string name="app_name">MoniMed</string>
+
+    <!-- Notifications & SOS Alert Activity -->
+    <string name="notification_channel_sos_name">Alertas SOS</string>
+    <string name="notification_channel_sos_description">Notificações críticas de emergência acionadas pelos utentes.</string>
+    <string name="sos_default_title">Alerta SOS acionado!</string>
+    <string name="sos_default_description">%1$s pediu ajuda de emergência.</string>
+    <string name="sos_default_time_now">Agora</string>
+    <string name="sos_time_today">Hoje, %1$s</string>
+    <string name="sos_alert_banner_title">PEDIDO DE AJUDA</string>
+    <string name="sos_alert_open_app">ABRIR MONIMED</string>
+    <string name="sos_alert_dismiss">DISPENSAR</string>
+    <string name="sos_alert_cd">Alerta SOS</string>
+    <string name="sos_emergency_button">SOS EMERGÊNCIA</string>
+    <string name="sos_emergency_cd">Emergência SOS</string>
+
+    <!-- Common Actions & Labels -->
+    <string name="action_back">Voltar</string>
+    <string name="action_confirm">Confirmar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_save">Guardar</string>
+    <string name="action_save_changes">Guardar Alterações</string>
+    <string name="action_close">Fechar</string>
+    <string name="action_add">Adicionar</string>
+    <string name="action_edit">Editar</string>
+    <string name="action_delete">Eliminar</string>
+    <string name="label_patient_default">Utente</string>
+    <string name="role_caregiver_default">Cuidador</string>
+    <string name="label_greeting">Olá, %1$s</string>
+    <string name="label_full_name">Nome completo</string>
+    <string name="label_phone">Telemóvel</string>
+    <string name="phone_input_placeholder">Ex: 912 345 678</string>
+    <string name="phone_pt_hint">Números portugueses (+351) ou formato internacional (+código).</string>
+
+    <!-- Bottom Navigation & Patient Selector -->
+    <string name="tab_home">Início</string>
+    <string name="tab_patients">Utentes</string>
+    <string name="tab_medications">Medicação</string>
+    <string name="tab_appointments">Consultas</string>
+    <string name="tab_blood_pressure">Tensão</string>
+    <string name="selector_no_patients">Sem utentes</string>
+    <string name="selector_choose_patient">Escolher utente</string>
+    <string name="selector_select_patient_cd">Selecionar utente</string>
+    <string name="selector_selected_patient">%1$s: %2$s</string>
+    <plurals name="selector_patient_with_age">
+        <item quantity="one">%1$s (%2$d ano)</item>
+        <item quantity="other">%1$s (%2$d anos)</item>
+    </plurals>
+
+    <!-- Role Selection & Auth Flows -->
+    <string name="role_selection_question">Como pretende utilizar a aplicação?</string>
+    <string name="role_dependent_title">Utente Dependente</string>
+    <string name="role_dependent_subtitle">Acompanhado por um cuidador (código de 6 dígitos)</string>
+    <string name="role_autonomous_title">Utente Autónomo</string>
+    <string name="role_autonomous_subtitle">Giro a minha própria medicação, tensão e consultas</string>
+    <string name="role_caregiver_title">Cuidador / Familiar</string>
+    <string name="role_caregiver_subtitle">Acompanhar a saúde de um ou mais utentes</string>
+
+    <string name="pin_screen_title">Associar ao Cuidador</string>
+    <string name="pin_screen_heading">Código de Ligação</string>
+    <string name="pin_screen_instructions">Peça ao seu cuidador o código de 6 dígitos que aparece no telemóvel dele.</string>
+    <string name="pin_input_label">Código de 6 dígitos</string>
+    <string name="pin_input_placeholder">Ex: 482910</string>
+    <string name="pin_submit_button">ASSOCIAR</string>
+    <string name="pin_icon_cd">Código do cuidador</string>
+
+    <string name="login_title_autonomous">Conta Utente Autónomo</string>
+    <string name="login_title_caregiver">Conta de Cuidador</string>
+    <string name="login_heading">Entrar sem palavra-passe</string>
+    <string name="login_subtitle_autonomous">Introduza o seu telemóvel para receber um código SMS de acesso.</string>
+    <string name="login_subtitle_caregiver">Introduza o seu telemóvel para receber um código SMS de acesso.</string>
+    <string name="login_submit_button">RECEBER CÓDIGO SMS</string>
+    <string name="login_create_account_button">Criar Nova Conta</string>
+
+    <string name="register_title_autonomous">Registo Utente Autónomo</string>
+    <string name="register_title_caregiver">Registo de Cuidador</string>
+    <string name="register_heading">Criar Conta</string>
+    <string name="register_subtitle_autonomous">Indique o seu nome, telemóvel e contacto SOS. Enviaremos um código SMS de confirmação.</string>
+    <string name="register_subtitle_caregiver">Indique o seu nome e telemóvel para criar a conta sem palavra-passe.</string>
+    <string name="register_sos_phone_label">Telemóvel de Emergência (SOS)</string>
+    <string name="register_submit_button">CRIAR CONTA POR SMS</string>
+
+    <string name="otp_screen_title">Confirmar Telemóvel</string>
+    <string name="otp_screen_heading">Código por SMS</string>
+    <string name="otp_screen_instructions">Introduza o código de 6 dígitos enviado por SMS para %1$s.</string>
+    <string name="otp_input_label">Código SMS de 6 dígitos</string>
+    <string name="otp_input_placeholder">Ex: 123456</string>
+    <string name="otp_submit_button">CONFIRMAR CÓDIGO</string>
+    <string name="otp_resend_button">Reenviar código SMS</string>
+    <string name="otp_change_phone_button">Alterar telemóvel</string>
+    <string name="otp_icon_cd">Verificação por SMS</string>
+
+    <string name="auth_error_invalid_phone_format">Indique um número de telemóvel válido (ex: 912 345 678).</string>
+    <string name="auth_error_otp_send_generic">Não foi possível enviar o código SMS. Verifique o número e a ligação.</string>
+    <string name="auth_error_invalid_otp_format">O código SMS tem de ter 6 dígitos.</string>
+    <string name="auth_error_invalid_otp_or_network">Código SMS inválido, expirado ou sem ligação.</string>
+    <string name="auth_info_otp_sent">Código SMS enviado. Verifique as suas mensagens.</string>
+    <string name="auth_info_otp_resent">Novo código SMS enviado.</string>
+    <string name="auth_error_register_fields">Preencha o nome completo e um número de telemóvel válido.</string>
+    <string name="auth_error_missing_sos_phone">Indique um contacto SOS de emergência válido.</string>
+    <string name="auth_error_register_generic">Erro ao criar conta.</string>
+    <string name="auth_error_invalid_pin_format">O código tem de ter 6 dígitos.</string>
+    <string name="auth_error_invalid_pin">Código inválido ou indisponível. Confirme os 6 dígitos com o cuidador.</string>
+    <string name="auth_error_session_not_found">Sessão não encontrada após verificação.</string>
+    <string name="auth_error_role_mismatch_autonomous">Esta conta é de Utente Autónomo. Entre pelo perfil correspondente.</string>
+    <string name="auth_error_role_mismatch_caregiver">Esta conta é de Cuidador. Entre pelo perfil correspondente.</string>
+    <string name="auth_error_sms_service_unavailable">O serviço de envio por SMS está temporariamente indisponível. Tente mais tarde.</string>
+    <string name="auth_error_phone_not_registered">Este número ainda não tem conta. Crie primeiro uma conta.</string>
+    <string name="auth_error_phone_already_registered">Este número já está associado a uma conta. Utilize a opção Entrar.</string>
+    <string name="auth_error_rate_limited">Foram feitos vários pedidos seguidos. Aguarde alguns segundos e tente novamente.</string>
+    <string name="auth_error_link_rate_limited">Demasiadas tentativas seguidas. Aguarde alguns minutos e tente novamente.</string>
+    <string name="auth_error_network_unavailable">Sem ligação ao servidor. Verifique a sua internet e tente novamente.</string>
+
+    <!-- Caregiver Dashboard, Patients, Medications, Appointments, BP, Settings -->
+    <string name="dashboard_settings_cd">Definições</string>
+    <plurals name="dashboard_tracking_count">
+        <item quantity="one">Acompanhamento de %1$d pessoa</item>
+        <item quantity="other">Acompanhamento de %1$d pessoas</item>
+    </plurals>
+    <string name="dashboard_copy_code_cd">Copiar código</string>
+    <string name="dashboard_alerts_title">Alertas</string>
+    <plurals name="dashboard_alerts_pending">
+        <item quantity="one">%1$d pendente</item>
+        <item quantity="other">%1$d pendentes</item>
+    </plurals>
+    <string name="dashboard_bp_agenda_title">Tensão Arterial e Agenda</string>
+    <string name="dashboard_med_plan_title">Plano de medicação</string>
+    <string name="dashboard_next_med">Próxima: %1$s</string>
+    <string name="dashboard_doses_up_to_date">Tomas de hoje em dia</string>
+    <plurals name="dashboard_low_stock_count">
+        <item quantity="one">%1$d medicamento por repor</item>
+        <item quantity="other">%1$d medicamentos por repor</item>
+    </plurals>
+    <string name="dashboard_manage_meds">Gerir medicação</string>
+    <string name="dashboard_no_alerts">Tudo tranquilo! Sem alertas ativos.</string>
+    <string name="dashboard_resolve_alert_button">Resolver</string>
+    <string name="dashboard_last_bp_title">Última Tensão Registada</string>
+    <string name="dashboard_last_bp_value">%1$d/%2$d mmHg · %3$s</string>
+    <string name="dashboard_no_bp_records">Sem medições registadas</string>
+    <string name="dashboard_next_appointment_title">Próxima Consulta</string>
+    <string name="dashboard_next_appointment_value">%1$s · %2$s, %3$s</string>
+    <string name="dashboard_no_appointments">Sem consultas agendadas</string>
+
+    <string name="patients_title">Utentes</string>
+    <plurals name="patients_subtitle_count">
+        <item quantity="one">%1$d pessoa em acompanhamento</item>
+        <item quantity="other">%1$d pessoas em acompanhamento</item>
+    </plurals>
+    <string name="patients_empty_title">Sem utentes associados</string>
+    <string name="patients_empty_hint">Toque em + para adicionar o primeiro utente.</string>
+    <string name="patients_add_cd">Adicionar utente</string>
+    <string name="patients_edit_cd">Editar utente</string>
+    <string name="patients_remove_cd">Remover utente</string>
+    <plurals name="patients_age_phone">
+        <item quantity="one">%1$d ano · %2$s</item>
+        <item quantity="other">%1$d anos · %2$s</item>
+    </plurals>
+    <plurals name="patients_med_count">
+        <item quantity="one">%1$d medic.</item>
+        <item quantity="other">%1$d medic.</item>
+    </plurals>
+    <plurals name="patients_alert_count">
+        <item quantity="one">%1$d alerta</item>
+        <item quantity="other">%1$d alertas</item>
+    </plurals>
+    <string name="patients_med_alert_counts">%1$s · %2$s</string>
+    <string name="patients_pin_label">PIN do utente: %1$s</string>
+    <string name="patients_copy_pin_cd">Copiar PIN</string>
+    <string name="patients_new_pin_button">Novo PIN</string>
+    <string name="patients_delete_dialog_title">Remover utente?</string>
+    <string name="patients_delete_dialog_body">Tem a certeza que pretende remover %1$s? Todos os medicamentos, consultas e registos associados serão apagados.</string>
+    <string name="patients_delete_confirm_button">Remover</string>
+
+    <string name="edit_patient_title_edit">Editar Utente</string>
+    <string name="edit_patient_title_new">Novo Utente</string>
+    <string name="edit_patient_age_label">Idade</string>
+    <string name="edit_patient_address_label">Morada</string>
+    <string name="edit_patient_add_button">Adicionar Utente</string>
+
+    <string name="medications_title">Medicação</string>
+    <plurals name="medications_subtitle_count">
+        <item quantity="one">%1$d medicamento</item>
+        <item quantity="other">%1$d medicamentos</item>
+    </plurals>
+    <string name="medications_empty">Sem medicamentos registados</string>
+    <string name="medications_add_cd">Adicionar medicamento</string>
+    <string name="medications_dosage_stock">%1$s · Stock: %2$d (mín. %3$d)</string>
+    <string name="medications_no_schedule">Sem horário</string>
+    <string name="medications_taken_today_cd">Tomado hoje</string>
+    <string name="medications_low_stock_cd">Stock baixo</string>
+
+    <string name="med_detail_title">Detalhes do Medicamento</string>
+    <string name="med_detail_dosage">Dosagem</string>
+    <string name="med_detail_schedules">Horários</string>
+    <string name="med_detail_no_schedules">Sem horário definido</string>
+    <string name="med_detail_current_stock">Stock atual</string>
+    <string name="med_detail_min_stock">Stock mínimo</string>
+    <plurals name="med_detail_stock_units">
+        <item quantity="one">%1$d unidade</item>
+        <item quantity="other">%1$d unidades</item>
+    </plurals>
+    <string name="med_detail_status_today">Estado hoje</string>
+    <string name="med_detail_taken">Tomado hoje</string>
+    <string name="med_detail_pending">Por tomar</string>
+
+    <string name="edit_med_title_edit">Editar Medicamento</string>
+    <string name="edit_med_title_new">Novo Medicamento</string>
+    <string name="edit_med_add_time_dialog_title">Adicionar horário de toma</string>
+    <string name="edit_med_name_label">Nome do medicamento</string>
+    <string name="edit_med_name_placeholder">Ex: Paracetamol 1g</string>
+    <string name="edit_med_dosage_placeholder">Ex: 1 comp.</string>
+    <string name="edit_med_daily_schedules">Horários diários</string>
+    <string name="edit_med_remove_schedule_cd">Remover horário</string>
+    <string name="edit_med_add_hour_button">Adicionar hora</string>
+    <string name="edit_med_add_button">Adicionar Medicamento</string>
+
+    <string name="appointments_title">Consultas</string>
+    <plurals name="appointments_subtitle_count">
+        <item quantity="one">%1$d consulta registada</item>
+        <item quantity="other">%1$d consultas registadas</item>
+    </plurals>
+    <string name="appointments_add_cd">Nova consulta</string>
+
+    <string name="appointment_form_title_edit">Editar Consulta</string>
+    <string name="appointment_form_title_new">Nova Consulta</string>
+    <string name="appointment_form_select_time">Selecionar hora da consulta</string>
+    <string name="appointment_form_time_mode_toggle_cd">Alternar entre relógio e teclado</string>
+    <string name="appointment_form_picker_value_cd">%1$s: %2$s</string>
+    <string name="appointment_form_specialty_label">Especialidade</string>
+    <string name="appointment_form_specialty_placeholder">Ex: Cardiologia, Medicina Geral</string>
+    <string name="appointment_form_date_label">Data</string>
+    <string name="appointment_form_date_placeholder">Selecionar data</string>
+    <string name="appointment_form_time_label">Horário</string>
+    <string name="appointment_form_time_placeholder">Selecionar hora no relógio</string>
+    <string name="appointment_form_location_label">Local</string>
+    <string name="appointment_form_location_placeholder">Ex: Centro de Saúde, Hospital…</string>
+    <string name="appointment_form_notes_label">Notas (opcional)</string>
+    <string name="appointment_form_notes_placeholder">Ex: Levar análises em jejum</string>
+    <string name="appointment_form_schedule_button">Agendar Consulta</string>
+
+    <string name="bp_screen_title">Tensão Arterial</string>
+    <plurals name="bp_subtitle_count">
+        <item quantity="one">%1$d medição</item>
+        <item quantity="other">%1$d medições</item>
+    </plurals>
+    <string name="bp_value_mmhg">%1$d/%2$d mmHg</string>
+    <string name="bp_status_low">Baixa</string>
+    <string name="bp_status_normal">Normal</string>
+    <string name="bp_status_elevated">Elevada</string>
+    <string name="bp_status_high">Alta</string>
+
+    <string name="settings_title">Definições</string>
+    <string name="settings_sign_out_dialog_title">Terminar sessão?</string>
+    <string name="settings_sign_out_pending_warning">Existem alterações locais ainda não sincronizadas com a nuvem. Se terminar sessão agora, serão perdidas.</string>
+    <string name="settings_sign_out_confirm_body">Tem a certeza que pretende terminar sessão neste dispositivo?</string>
+    <string name="settings_sign_out_button">Terminar Sessão</string>
+    <string name="settings_reauth_banner">Sincronização na nuvem em pausa. Os seus dados locais estão seguros; termine e inicie sessão com rede quando quiser retomar.</string>
+    <string name="settings_no_phone">Sem telemóvel registado</string>
+    <string name="settings_pin_title">Código de Ligação (PIN)</string>
+    <string name="settings_pin_hint">Partilhe este código com o telemóvel do utente.</string>
+    <string name="settings_fsi_title">Alertas SOS no Ecrã Bloqueado</string>
+    <string name="settings_fsi_description">Ative a permissão de ecrã inteiro para que o alerta SOS apareça imediatamente mesmo com o telemóvel bloqueado.</string>
+    <string name="settings_fsi_button">Autorizar Alertas em Ecrã Inteiro</string>
+    <string name="settings_fall_detection_title">Deteção de Quedas</string>
+    <string name="settings_fall_detection_subtitle">Ativar alertas automáticos em caso de queda</string>
+
+    <!-- Patient Screens (Dependent & Autonomous) -->
+    <string name="patient_mode_autonomous">Modo Autónomo</string>
+    <string name="patient_mode_dependent">O seu plano diário</string>
+    <string name="patient_my_account_cd">A Minha Conta</string>
+    <string name="patient_sos_contact_title">Contacto SOS de Emergência</string>
+    <string name="patient_sos_phone_field">Telemóvel SOS</string>
+    <string name="patient_switch_account_button">Mudar de conta</string>
+    <string name="patient_switch_account_title">Mudar de conta?</string>
+    <string name="patient_switch_account_pending_warning">Existem registos guardados offline que ainda não foram enviados ao servidor. Se sair agora, serão perdidos.</string>
+    <string name="patient_switch_account_confirm_body">Tem a certeza que pretende sair desta conta? Só faça isto se quiser entrar noutra conta.</string>
+    <string name="patient_switch_account_confirm_button">Sair mesmo assim</string>
+    <string name="dependent_caregiver_unlock_title">Área do Cuidador</string>
+    <string name="dependent_caregiver_unlock_body">Introduza o PIN de 6 dígitos do utente para desvincular este dispositivo.</string>
+    <string name="dependent_caregiver_unlock_pin_label">PIN do utente (6 dígitos)</string>
+    <string name="dependent_caregiver_unlock_invalid_pin">PIN inválido. Verifique o código de 6 dígitos no telemóvel do cuidador.</string>
+    <string name="dependent_caregiver_unlock_confirm">Desvincular</string>
+    <string name="patient_reauth_autonomous">Sincronização em pausa. Os seus registos continuam guardados neste telemóvel.</string>
+    <string name="patient_reauth_dependent">Modo local ativo. Os seus registos continuam guardados neste telemóvel.</string>
+    <string name="patient_meds_up_to_date">Medicação de hoje em dia!</string>
+    <string name="patient_next_dose_slot">Próxima toma · %1$s</string>
+    <string name="patient_dose_bullet">• %1$s (%2$s)</string>
+    <string name="patient_confirm_dose_now">CONFIRMAR TOMA AGORA</string>
+    <string name="patient_all_doses_recorded">Todas as tomas previstas para hoje estão registadas.</string>
+    <string name="patient_my_meds_title">A Minha Medicação</string>
+    <plurals name="patient_my_meds_active">
+        <item quantity="one">%1$d medicamento ativo</item>
+        <item quantity="other">%1$d medicamentos ativos</item>
+    </plurals>
+    <plurals name="patient_my_meds_pending">
+        <item quantity="one">%1$d por tomar hoje</item>
+        <item quantity="other">%1$d por tomar hoje</item>
+    </plurals>
+    <string name="patient_my_meds_subtitle">%1$s · %2$s</string>
+    <string name="patient_bp_last_summary">Última: %1$d/%2$d mmHg (%3$s)</string>
+    <string name="patient_bp_record_today">Registar medição de hoje</string>
+    <string name="patient_my_appointments_title">As Minhas Consultas</string>
+    <string name="patient_next_appointment_summary">Próxima: %1$s · %2$s, %3$s</string>
+    <string name="patient_manage_appointments">Gerir consultas médicas</string>
+    <string name="patient_dependent_next_appointment_detail">%1$s · %2$s às %3$s</string>
+
+    <string name="patient_meds_dosage_stock">%1$s · Stock: %2$d</string>
+    <string name="patient_meds_schedules">Horários: %1$s</string>
+    <string name="patient_meds_taken_undo">TOMADO HOJE (desfazer)</string>
+    <string name="patient_meds_mark_taken">REGISTAR TOMA</string>
+
+    <string name="patient_bp_screen_title">Registar Tensão Arterial</string>
+    <string name="patient_bp_last_label">Última medição</string>
+    <string name="patient_bp_systolic_label">Máxima (Sistólica)</string>
+    <string name="patient_bp_systolic_placeholder">120</string>
+    <string name="patient_bp_diastolic_label">Mínima (Diastólica)</string>
+    <string name="patient_bp_diastolic_placeholder">80</string>
+    <string name="patient_bp_saved_success">Medição guardada com sucesso!</string>
+    <string name="patient_bp_save_button">GUARDAR MEDIÇÃO</string>
+    <string name="patient_bp_history_button">Ver Histórico Completo</string>
+    <string name="bp_history_title">Histórico de Tensão</string>
+
+    <string name="patient_sos_sms_body">Alerta SOS MoniMed: %1$s precisa de ajuda urgente.</string>
+    <string name="patient_sos_cd">SOS</string>
+    <string name="patient_sos_heading">ALERTA SOS</string>
+    <plurals name="patient_sos_countdown_autonomous">
+        <item quantity="one">A ligar ao seu contacto SOS (%1$s) em %2$d segundo…</item>
+        <item quantity="other">A ligar ao seu contacto SOS (%1$s) em %2$d segundos…</item>
+    </plurals>
+    <plurals name="patient_sos_countdown_dependent">
+        <item quantity="one">O seu cuidador será alertado em %1$d segundo…</item>
+        <item quantity="other">O seu cuidador será alertado em %1$d segundos…</item>
+    </plurals>
+    <string name="patient_sos_call_send_now">LIGAR / ENVIAR AGORA</string>
+    <string name="patient_sos_send_now">ENVIAR AGORA</string>
+    <string name="patient_sos_cancel">CANCELAR</string>
+    <string name="patient_sos_sent_cd">Enviado</string>
+    <string name="patient_sos_sent_autonomous_title">SOS Registado!</string>
+    <string name="patient_sos_sent_dependent_title">Alerta SOS Enviado!</string>
+    <string name="patient_sos_sent_autonomous_with_phone">O registo de emergência foi guardado. Utilize os botões abaixo para ligar ou enviar SMS para %1$s.</string>
+    <string name="patient_sos_sent_autonomous_no_phone">O registo de emergência foi guardado. Não tem um número SOS configurado.</string>
+    <string name="patient_sos_sent_dependent_body">O seu cuidador foi notificado com urgência.</string>
+    <string name="patient_sos_call_phone">LIGAR PARA %1$s</string>
+    <string name="patient_sos_send_sms">ENVIAR SMS DE EMERGÊNCIA</string>
+    <string name="patient_sos_back_home">VOLTAR AO INÍCIO</string>
+
+    <!-- Fall Detection Service & Notifications -->
+    <string name="fall_monitor_channel_name">Monitorização de Quedas</string>
+    <string name="fall_monitor_notification_title">Deteção de quedas ativa</string>
+    <string name="fall_monitor_notification_body">A monitorizar movimentos para acionar SOS em caso de queda.</string>
+    <string name="fall_alert_channel_name">Alertas de Queda</string>
+    <string name="fall_detected_notification_title">Queda detetada!</string>
+    <string name="fall_detected_notification_body">O alerta SOS será enviado em 10 segundos se não cancelar.</string>
+    <string name="fall_detected_cancel_action">Estou bem (Cancelar)</string>
+    <string name="fall_detected_heading">QUEDA DETETADA</string>
+    <plurals name="fall_detected_countdown_dependent">
+        <item quantity="one">O seu cuidador será alertado automaticamente em %1$d segundo…</item>
+        <item quantity="other">O seu cuidador será alertado automaticamente em %1$d segundos…</item>
+    </plurals>
+    <plurals name="fall_detected_countdown_autonomous">
+        <item quantity="one">A ligar para %1$s em %2$d segundo…</item>
+        <item quantity="other">A ligar para %1$s em %2$d segundos…</item>
+    </plurals>
+    <string name="fall_fsi_prompt_title">Alertas de Queda no Ecrã Bloqueado</string>
+    <string name="fall_fsi_prompt_body">Autorize a permissão de ecrã inteiro para que o aviso de queda apareça imediatamente mesmo com o telemóvel bloqueado.</string>
 </resources>

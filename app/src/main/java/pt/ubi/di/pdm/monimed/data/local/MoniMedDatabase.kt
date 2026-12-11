@@ -6,22 +6,24 @@ import androidx.room3.RoomDatabase
 
 @Database(
     entities = [
-        PerfilUtilizadorEntity::class,
-        UtenteEntity::class,
-        MedicamentoEntity::class,
-        ConsultaEntity::class,
-        RegistoTensaoEntity::class,
-        AlertaEntity::class,
+        UserProfileEntity::class,
+        PatientEntity::class,
+        MedicationEntity::class,
+        DoseEntity::class,
+        AppointmentEntity::class,
+        BloodPressureEntity::class,
+        AlertEntity::class,
     ],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 @ColumnTypeConverters(MoniMedConverters::class)
 abstract class MoniMedDatabase : RoomDatabase() {
-    abstract fun perfilUtilizadorDao(): PerfilUtilizadorDao
-    abstract fun utenteDao(): UtenteDao
-    abstract fun medicamentoDao(): MedicamentoDao
-    abstract fun consultaDao(): ConsultaDao
-    abstract fun registoTensaoDao(): RegistoTensaoDao
-    abstract fun alertaDao(): AlertaDao
+    abstract fun userProfileDao(): UserProfileDao
+    abstract fun patientDao(): PatientDao
+    abstract fun medicationDao(): MedicationDao
+    abstract fun doseDao(): DoseDao
+    abstract fun appointmentDao(): AppointmentDao
+    abstract fun bloodPressureDao(): BloodPressureDao
+    abstract fun alertDao(): AlertDao
 }

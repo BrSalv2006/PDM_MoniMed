@@ -1,0 +1,119 @@
+package pt.ubi.di.pdm.monimed.ui.screens.patient
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
+import kotlinx.coroutines.delay
+import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.notifications.FallDetectionService
+import pt.ubi.di.pdm.monimed.ui.components.SosEmergencyContent
+import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
+
+/**
+ * SOS confirmation screen with a 5-second safety countdown.
+ * Dependent patients notify their Caregiver via push notification;
+ * Autonomous patients record the SOS event and dial or message their configured SOS contact.
+ */
+@Composable
+fun PatientSosScreen(
+    patientName: String,
+    onSendSosNow: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+    isAutonomous: Boolean = false,
+    sosPhone: String = ""
+) {
+    val context = LocalContext.current
+    var countdown by rememberSaveable { mutableIntStateOf(5) }
+    var sent by rememberSaveable { mutableStateOf(false) }
+
+    fun completeSos() {
+        if (!sent) {
+            sent = true
+            try {
+                FallDetectionService.cancelPendingFall(context)
+            } catch (_: Exception) {
+            }
+            onSendSosNow()
+        }
+    }
+
+    fun cancelSosAndExit() {
+        try {
+            FallDetectionService.cancelPendingFall(context)
+        } catch (_: Exception) {
+        }
+        onCancel()
+    }
+
+    LaunchedEffect(sent) {
+        if (!sent) {
+            while (countdown > 0) {
+                delay(1_000)
+                countdown--
+            }
+            completeSos()
+        }
+    }
+
+    val countdownText = if (isAutonomous && sosPhone.isNotBlank()) {
+        pluralStringResource(
+            R.plurals.patient_sos_countdown_autonomous,
+            countdown,
+            sosPhone,
+            countdown
+        )
+    } else {
+        pluralStringResource(
+            R.plurals.patient_sos_countdown_dependent,
+            countdown,
+            countdown
+        )
+    }
+
+    val sendNowText = stringResource(
+        if (isAutonomous && sosPhone.isNotBlank()) {
+            R.string.patient_sos_call_send_now
+        } else {
+            R.string.patient_sos_send_now
+        }
+    )
+
+    SosEmergencyContent(
+        isSent = sent,
+        headingText = stringResource(R.string.patient_sos_heading),
+        countdownText = countdownText,
+        sendNowText = sendNowText,
+        cancelText = stringResource(R.string.patient_sos_cancel),
+        patientName = patientName,
+        isAutonomous = isAutonomous,
+        sosPhone = sosPhone,
+        onSendNow = ::completeSos,
+        onCancel = ::cancelSosAndExit,
+        onBackHome = onCancel,
+        modifier = modifier
+    )
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun PatientSosScreenPreview() {
+    MoniMedTheme {
+        PatientSosScreen(
+            patientName = "António Ferreira",
+            isAutonomous = true,
+            sosPhone = "912 345 678",
+            onSendSosNow = {},
+            onCancel = {}
+        )
+    }
+}

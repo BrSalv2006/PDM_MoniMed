@@ -1,5 +1,5 @@
-# PowerSync Sync Streams (edition: 3) para MoniMed
-# Corresponde a ~/powersync/sync-config.yaml no servidor.
+# PowerSync Sync Streams (edition: 3) for MoniMed
+# Mirrors ~/powersync/sync-config.yaml on pi5.
 
 config:
   edition: 3
@@ -8,9 +8,10 @@ streams:
   monimed_data:
     auto_subscribe: true
     queries:
-      - SELECT * FROM perfis_utilizador WHERE id = auth.user_id()
-      - SELECT * FROM utentes WHERE cuidador_id = auth.user_id() OR utente_auth_id = auth.user_id()
-      - SELECT medicamentos.* FROM medicamentos INNER JOIN utentes u ON medicamentos.utente_id = u.id WHERE u.cuidador_id = auth.user_id() OR u.utente_auth_id = auth.user_id()
-      - SELECT consultas.* FROM consultas INNER JOIN utentes u ON consultas.utente_id = u.id WHERE u.cuidador_id = auth.user_id() OR u.utente_auth_id = auth.user_id()
-      - SELECT registos_tensao.* FROM registos_tensao INNER JOIN utentes u ON registos_tensao.utente_id = u.id WHERE u.cuidador_id = auth.user_id() OR u.utente_auth_id = auth.user_id()
-      - SELECT alertas.* FROM alertas INNER JOIN utentes u ON alertas.utente_id = u.id WHERE u.cuidador_id = auth.user_id() OR u.utente_auth_id = auth.user_id()
+      - SELECT * FROM user_profiles WHERE id = auth.user_id()
+      - SELECT * FROM patients WHERE caregiver_id = auth.user_id() OR patient_auth_id = auth.user_id()
+      - SELECT medications.* FROM medications INNER JOIN patients p ON medications.patient_id = p.id WHERE p.caregiver_id = auth.user_id() OR p.patient_auth_id = auth.user_id()
+      - SELECT doses.* FROM doses INNER JOIN patients p ON doses.patient_id = p.id WHERE p.caregiver_id = auth.user_id() OR p.patient_auth_id = auth.user_id()
+      - SELECT appointments.* FROM appointments INNER JOIN patients p ON appointments.patient_id = p.id WHERE p.caregiver_id = auth.user_id() OR p.patient_auth_id = auth.user_id()
+      - SELECT blood_pressure_records.* FROM blood_pressure_records INNER JOIN patients p ON blood_pressure_records.patient_id = p.id WHERE p.caregiver_id = auth.user_id() OR p.patient_auth_id = auth.user_id()
+      - SELECT alerts.* FROM alerts INNER JOIN patients p ON alerts.patient_id = p.id WHERE p.caregiver_id = auth.user_id() OR p.patient_auth_id = auth.user_id()

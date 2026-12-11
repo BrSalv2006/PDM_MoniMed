@@ -6,67 +6,106 @@ import androidx.room3.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface PerfilUtilizadorDao {
-    @Query("SELECT * FROM perfis_utilizador LIMIT 1")
-    fun observarPerfilAtual(): Flow<PerfilUtilizadorEntity?>
+interface UserProfileDao {
+    @Query("SELECT * FROM user_profiles LIMIT 1")
+    fun observeCurrentProfile(): Flow<UserProfileEntity?>
 
     @Upsert
-    suspend fun guardar(perfil: PerfilUtilizadorEntity)
+    suspend fun upsert(profile: UserProfileEntity)
+
+    @Query("DELETE FROM user_profiles")
+    suspend fun deleteAll()
 }
 
 @Dao
-interface UtenteDao {
-    @Query("SELECT * FROM utentes ORDER BY criado_em ASC, nome ASC")
-    fun observarTodos(): Flow<List<UtenteEntity>>
+interface PatientDao {
+    @Query("SELECT * FROM patients ORDER BY created_at ASC, name ASC")
+    fun observeAll(): Flow<List<PatientEntity>>
+
+    @Query("SELECT * FROM patients WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): PatientEntity?
 
     @Upsert
-    suspend fun guardar(utente: UtenteEntity)
+    suspend fun upsert(patient: PatientEntity)
 
-    @Query("DELETE FROM utentes WHERE id = :id")
-    suspend fun apagar(id: String)
+    @Query("DELETE FROM patients WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM patients")
+    suspend fun deleteAll()
 }
 
 @Dao
-interface MedicamentoDao {
-    @Query("SELECT * FROM medicamentos ORDER BY nome ASC")
-    fun observarTodos(): Flow<List<MedicamentoEntity>>
+interface MedicationDao {
+    @Query("SELECT * FROM medications WHERE is_active = 1 ORDER BY name ASC")
+    fun observeAll(): Flow<List<MedicationEntity>>
+
+    @Query("SELECT * FROM medications WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): MedicationEntity?
 
     @Upsert
-    suspend fun guardar(medicamento: MedicamentoEntity)
+    suspend fun upsert(medication: MedicationEntity)
 
-    @Query("DELETE FROM medicamentos WHERE id = :id")
-    suspend fun apagar(id: String)
+    @Query("DELETE FROM medications WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM medications")
+    suspend fun deleteAll()
 }
 
 @Dao
-interface ConsultaDao {
-    @Query("SELECT * FROM consultas ORDER BY data ASC, hora ASC")
-    fun observarTodas(): Flow<List<ConsultaEntity>>
+interface DoseDao {
+    @Query("SELECT * FROM doses WHERE dose_date = :doseDate ORDER BY scheduled_time ASC")
+    fun observeByDate(doseDate: String): Flow<List<DoseEntity>>
 
     @Upsert
-    suspend fun guardar(consulta: ConsultaEntity)
+    suspend fun upsert(dose: DoseEntity)
 
-    @Query("DELETE FROM consultas WHERE id = :id")
-    suspend fun apagar(id: String)
+    @Query("DELETE FROM doses")
+    suspend fun deleteAll()
 }
 
 @Dao
-interface RegistoTensaoDao {
-    @Query("SELECT * FROM registos_tensao ORDER BY registado_em DESC")
-    fun observarTodos(): Flow<List<RegistoTensaoEntity>>
+interface AppointmentDao {
+    @Query("SELECT * FROM appointments ORDER BY date ASC, time ASC")
+    fun observeAll(): Flow<List<AppointmentEntity>>
+
+    @Query("SELECT * FROM appointments WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): AppointmentEntity?
 
     @Upsert
-    suspend fun guardar(registo: RegistoTensaoEntity)
+    suspend fun upsert(appointment: AppointmentEntity)
+
+    @Query("DELETE FROM appointments WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM appointments")
+    suspend fun deleteAll()
 }
 
 @Dao
-interface AlertaDao {
-    @Query("SELECT * FROM alertas ORDER BY criado_em DESC")
-    fun observarTodos(): Flow<List<AlertaEntity>>
+interface BloodPressureDao {
+    @Query("SELECT * FROM blood_pressure_records ORDER BY recorded_at DESC")
+    fun observeAll(): Flow<List<BloodPressureEntity>>
 
     @Upsert
-    suspend fun guardar(alerta: AlertaEntity)
+    suspend fun upsert(record: BloodPressureEntity)
 
-    @Query("DELETE FROM alertas WHERE id = :id")
-    suspend fun apagar(id: String)
+    @Query("DELETE FROM blood_pressure_records")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface AlertDao {
+    @Query("SELECT * FROM alerts ORDER BY created_at DESC")
+    fun observeAll(): Flow<List<AlertEntity>>
+
+    @Upsert
+    suspend fun upsert(alert: AlertEntity)
+
+    @Query("UPDATE alerts SET resolved = 1 WHERE id = :id")
+    suspend fun markResolved(id: String)
+
+    @Query("DELETE FROM alerts")
+    suspend fun deleteAll()
 }

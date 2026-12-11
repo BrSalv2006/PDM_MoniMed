@@ -1,0 +1,43 @@
+package pt.ubi.di.pdm.monimed.data.repository
+
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val PT_LOCALE: Locale = Locale.forLanguageTag("pt-PT")
+private val SHORT_DATE_OUTPUT_FORMATTER = DateTimeFormatter.ofPattern("dd MMM", PT_LOCALE)
+private val SHORT_DATE_INPUT_FORMATTERS = listOf(
+    DateTimeFormatter.ofPattern("d/M/yyyy", Locale.ROOT),
+    DateTimeFormatter.ofPattern("d-M-yyyy", Locale.ROOT),
+    DateTimeFormatter.ISO_LOCAL_DATE
+)
+
+internal fun parseAppointmentDate(rawDate: String): LocalDate? {
+    val trimmed = rawDate.trim()
+    if (trimmed.isEmpty()) return null
+    return SHORT_DATE_INPUT_FORMATTERS.firstNotNullOfOrNull { formatter ->
+        runCatching { LocalDate.parse(trimmed, formatter) }.getOrNull()
+    }
+}
+
+internal fun parseDateSortKey(date: String): String =
+    parseAppointmentDate(date)?.toString() ?: date
+
+internal fun parseAppointmentDateMillisOrToday(
+    rawDate: String,
+    today: LocalDate = LocalDate.now()
+): Long = (parseAppointmentDate(rawDate) ?: today)
+    .atStartOfDay(ZoneOffset.UTC)
+    .toInstant()
+    .toEpochMilli()
+
+internal fun extractShortDate(date: String): String {
+    val parsed = parseAppointmentDate(date) ?: return date.trim().take(6)
+    val formatted = parsed.format(SHORT_DATE_OUTPUT_FORMATTER).replace(".", "")
+    return formatted.split(" ").joinToString(" ") { token ->
+        token.replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase(PT_LOCALE) else ch.toString()
+        }
+    }
+}

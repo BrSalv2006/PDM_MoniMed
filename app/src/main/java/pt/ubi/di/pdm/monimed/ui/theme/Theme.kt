@@ -1,81 +1,117 @@
 package pt.ubi.di.pdm.monimed.ui.theme
 
-import android.app.Activity
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalContext
+
+@Immutable
+data class MoniMedStatusColors(
+    val low: Color = StatusLowLight,
+    val success: Color = StatusSuccessLight,
+    val warning: Color = StatusWarningLight,
+    val sos: Color = SosRedLight
+)
+
+val LocalMoniMedStatusColors = staticCompositionLocalOf { MoniMedStatusColors() }
 
 private val LightColorScheme = lightColorScheme(
-    primary = MoniMedBlue,
-    onPrimary = Color.White,
-    primaryContainer = MoniMedBlueLight,
-    onPrimaryContainer = MoniMedBlueDark,
-    secondary = MoniMedSky,
-    onSecondary = Color.White,
-    secondaryContainer = MoniMedSkyLight,
-    onSecondaryContainer = MoniMedSkyDark,
-    error = SosRed,
-    onError = Color.White,
-    errorContainer = SosRedBg,
-    onErrorContainer = SosRedDark,
-    background = ScreenBackgroundLight,
-    onBackground = TextPrimaryLight,
-    surface = CardSurfaceLight,
-    onSurface = TextPrimaryLight,
+    primary = PrimaryLight,
+    onPrimary = OnPrimaryLight,
+    primaryContainer = PrimaryContainerLight,
+    onPrimaryContainer = OnPrimaryContainerLight,
+    secondary = SecondaryLight,
+    onSecondary = OnSecondaryLight,
+    secondaryContainer = SecondaryContainerLight,
+    onSecondaryContainer = OnSecondaryContainerLight,
+    tertiary = TertiaryLight,
+    onTertiary = OnTertiaryLight,
+    tertiaryContainer = TertiaryContainerLight,
+    onTertiaryContainer = OnTertiaryContainerLight,
+    error = ErrorLight,
+    onError = OnErrorLight,
+    errorContainer = ErrorContainerLight,
+    onErrorContainer = OnErrorContainerLight,
+    background = BackgroundLight,
+    onBackground = OnBackgroundLight,
+    surface = SurfaceLight,
+    onSurface = OnSurfaceLight,
     surfaceVariant = SurfaceVariantLight,
-    onSurfaceVariant = TextSecondaryLight,
+    onSurfaceVariant = OnSurfaceVariantLight,
     outline = OutlineLight
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = MoniMedBlueBright,
-    onPrimary = Color(0xFF002F65),
-    primaryContainer = Color(0xFF0D3B66),
-    onPrimaryContainer = Color(0xFFD0E4FF),
-    secondary = Color(0xFF81D4FA),
-    onSecondary = Color(0xFF00354A),
-    secondaryContainer = MoniMedSkyDark,
-    onSecondaryContainer = Color(0xFFC5EBFF),
-    error = SosRedDarkText,
-    onError = Color(0xFF690005),
-    errorContainer = SosRedDarkBg,
-    onErrorContainer = Color(0xFFFFDAD6),
-    background = ScreenBackgroundDark,
-    onBackground = TextPrimaryDark,
-    surface = CardSurfaceDark,
-    onSurface = TextPrimaryDark,
+    primary = PrimaryDark,
+    onPrimary = OnPrimaryDark,
+    primaryContainer = PrimaryContainerDark,
+    onPrimaryContainer = OnPrimaryContainerDark,
+    secondary = SecondaryDark,
+    onSecondary = OnSecondaryDark,
+    secondaryContainer = SecondaryContainerDark,
+    onSecondaryContainer = OnSecondaryContainerDark,
+    tertiary = TertiaryDark,
+    onTertiary = OnTertiaryDark,
+    tertiaryContainer = TertiaryContainerDark,
+    onTertiaryContainer = OnTertiaryContainerDark,
+    error = ErrorDark,
+    onError = OnErrorDark,
+    errorContainer = ErrorContainerDark,
+    onErrorContainer = OnErrorContainerDark,
+    background = BackgroundDark,
+    onBackground = OnBackgroundDark,
+    surface = SurfaceDark,
+    onSurface = OnSurfaceDark,
     surfaceVariant = SurfaceVariantDark,
-    onSurfaceVariant = TextSecondaryDark,
+    onSurfaceVariant = OnSurfaceVariantDark,
     outline = OutlineDark
+)
+
+private val LightStatusColors = MoniMedStatusColors(
+    low = StatusLowLight,
+    success = StatusSuccessLight,
+    warning = StatusWarningLight,
+    sos = SosRedLight
+)
+
+private val DarkStatusColors = MoniMedStatusColors(
+    low = StatusLowDark,
+    success = StatusSuccessDark,
+    warning = StatusWarningDark,
+    sos = SosRedDark
 )
 
 @Composable
 fun MoniMedTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-    val view = LocalView.current
-
-    if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window
-            if (window != null) {
-                val insetsController = WindowCompat.getInsetsController(window, view)
-                insetsController.isAppearanceLightStatusBars = !darkTheme
-                insetsController.isAppearanceLightNavigationBars = !darkTheme
-            }
+    val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
+        darkTheme -> DarkColorScheme
+        else -> LightColorScheme
     }
+    val statusColors = if (darkTheme) DarkStatusColors else LightStatusColors
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        content = content
-    )
+    CompositionLocalProvider(LocalMoniMedStatusColors provides statusColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = MoniMedTypography,
+            shapes = MoniMedShapes,
+            content = content
+        )
+    }
 }
