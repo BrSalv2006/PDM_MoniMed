@@ -5,6 +5,20 @@ import io.github.jan.supabase.auth.exception.AuthErrorCode
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.auth.user.UserInfo
 import io.github.jan.supabase.auth.user.UserSession
+import io.github.jan.supabase.postgrest.exception.PostgrestRestException
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngineBase
+import io.ktor.client.engine.HttpClientEngineConfig
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.client.request.get
+import io.ktor.client.statement.HttpResponse
+import io.ktor.http.Headers
+import io.ktor.http.HttpProtocolVersion
+import io.ktor.http.HttpStatusCode
+import io.ktor.util.date.GMTDate
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.InternalAPI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -53,7 +67,9 @@ import pt.ubi.di.pdm.monimed.data.repository.toUi
 import pt.ubi.di.pdm.monimed.data.sync.AuthenticatedUserSummary
 import pt.ubi.di.pdm.monimed.data.sync.MoniMedBackend
 import pt.ubi.di.pdm.monimed.data.sync.formatPhoneForDisplay
+import pt.ubi.di.pdm.monimed.data.sync.isFatalPostgresError
 import pt.ubi.di.pdm.monimed.data.sync.normalizePortuguesePhone
+import pt.ubi.di.pdm.monimed.data.sync.shouldDiscardCrudException
 import pt.ubi.di.pdm.monimed.ui.state.ActiveSessionRole
 import pt.ubi.di.pdm.monimed.ui.state.AlertType
 import pt.ubi.di.pdm.monimed.ui.state.UiText
@@ -147,6 +163,92 @@ class MoniMedAuthAndViewModelTest {
         val undoneFallback = repo.observeDosesByDate(today).first().first { it.medicationId == "med-2" }
         assertFalse(undoneFallback.taken)
         assertNull(undoneFallback.takenAt)
+    }
+
+    @Test
+    fun `markDosesForSlot batches multiple meds and rapid toggle uses live database state`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend()
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+
+        val med1 = MedicationEntity(
+            id = "med-a",
+            patientId = "pat-1",
+            name = "Metformina",
+            dosage = "850 mg",
+            schedules = listOf("08:00")
+        )
+        val med2 = MedicationEntity(
+            id = "med-b",
+            patientId = "pat-1",
+            name = "Atorvastatina",
+            dosage = "20 mg",
+            schedules = listOf("08:00")
+        )
+        fakeDb.medications.upsert(med1)
+        fakeDb.medications.upsert(med2)
+
+        val today = "2026-12-11"
+        repo.markDosesForSlot("08:00", listOf(med1.toUi(), med2.toUi()), doseDate = today)
+        assertEquals(1, fakeDb.doseUpsertAllCalls)
+        val storedAfterBatch = repo.observeDosesByDate(today).first()
+        assertEquals(2, storedAfterBatch.size)
+        assertTrue(storedAfterBatch.all { it.taken && it.scheduledTime == "08:00" })
+
+        // Rapid second toggle passing stale untaken UI snapshot still flips live DB state to untaken and preserves createdAt
+        val originalCreatedAt = storedAfterBatch.first { it.medicationId == "med-a" }.createdAt
+        repo.toggleMedicationTaken(med1.toUi(), slot = "08:00", doseDate = today)
+        val afterStaleToggle = repo.observeDosesByDate(today).first().first { it.medicationId == "med-a" }
+        assertFalse(afterStaleToggle.taken)
+        assertEquals(originalCreatedAt, afterStaleToggle.createdAt)
+    }
+
+    @Test
+    fun `crud error classifier never discards offline network exceptions and only flags fatal SQLSTATEs`() = runTest(testDispatcher) {
+        val response = stubHttpResponse()
+        fun restError(code: String?) = PostgrestRestException(
+            message = "error",
+            hint = null,
+            details = null,
+            code = code,
+            response = response
+        )
+
+        assertTrue(isFatalPostgresError("42501"))
+        assertTrue(isFatalPostgresError("23505"))
+        assertTrue(isFatalPostgresError("22P02"))
+        assertFalse(isFatalPostgresError("PGRST301"))
+        assertFalse(isFatalPostgresError("500"))
+        assertFalse(isFatalPostgresError(null))
+        assertFalse(isFatalPostgresError(""))
+
+        assertTrue(shouldDiscardCrudException(restError("42501")))
+        assertTrue(shouldDiscardCrudException(restError("23505")))
+        assertTrue(shouldDiscardCrudException(restError("22P02")))
+        assertFalse(shouldDiscardCrudException(restError("PGRST301")))
+        assertFalse(shouldDiscardCrudException(restError("500")))
+        assertFalse(shouldDiscardCrudException(restError(null)))
+        assertFalse(shouldDiscardCrudException(IOException("offline")))
+        assertFalse(shouldDiscardCrudException(IllegalStateException("transient")))
+    }
+
+    @OptIn(InternalAPI::class)
+    private suspend fun stubHttpResponse(): HttpResponse {
+        val engine = object : HttpClientEngineBase("TestEngine") {
+            override val config = HttpClientEngineConfig()
+            override suspend fun execute(data: HttpRequestData): HttpResponseData =
+                HttpResponseData(
+                    statusCode = HttpStatusCode.Forbidden,
+                    requestTime = GMTDate(),
+                    headers = Headers.Empty,
+                    version = HttpProtocolVersion.HTTP_1_1,
+                    body = ByteReadChannel.Empty,
+                    callContext = data.executionContext
+                )
+        }
+        return HttpClient(engine).use { client ->
+            client.get("https://example.test")
+        }
     }
 
     @Test
@@ -598,6 +700,7 @@ private class FakeLocalDatabase {
 
     val userProfiles = object : UserProfileDao {
         override fun observeCurrentProfile(): Flow<UserProfileEntity?> = profiles
+        override suspend fun getById(id: String): UserProfileEntity? = profiles.value?.takeIf { it.id == id }
         override suspend fun upsert(profile: UserProfileEntity) {
             profiles.value = profile
         }
@@ -634,11 +737,19 @@ private class FakeLocalDatabase {
         }
     }
 
+    var doseUpsertAllCalls: Int = 0
+
     val doses = object : DoseDao {
         override fun observeByDate(doseDate: String): Flow<List<DoseEntity>> =
             dosesFlow.map { list -> list.filter { it.doseDate == doseDate } }
+        override suspend fun getById(id: String): DoseEntity? = dosesFlow.value.firstOrNull { it.id == id }
         override suspend fun upsert(dose: DoseEntity) {
             dosesFlow.value = dosesFlow.value.filterNot { it.id == dose.id } + dose
+        }
+        override suspend fun upsertAll(doses: List<DoseEntity>) {
+            doseUpsertAllCalls++
+            val updatedIds = doses.mapTo(HashSet()) { it.id }
+            dosesFlow.value = dosesFlow.value.filterNot { it.id in updatedIds } + doses
         }
         override suspend fun deleteAll() {
             dosesFlow.value = emptyList()
@@ -661,6 +772,7 @@ private class FakeLocalDatabase {
 
     val bloodPressure = object : BloodPressureDao {
         override fun observeAll(): Flow<List<BloodPressureEntity>> = bpFlow
+        override suspend fun getById(id: String): BloodPressureEntity? = bpFlow.value.firstOrNull { it.id == id }
         override suspend fun upsert(record: BloodPressureEntity) {
             bpFlow.value = bpFlow.value.filterNot { it.id == record.id } + record
         }
@@ -674,6 +786,7 @@ private class FakeLocalDatabase {
 
     val alerts = object : AlertDao {
         override fun observeAll(): Flow<List<AlertEntity>> = alertsFlow
+        override suspend fun getById(id: String): AlertEntity? = alertsFlow.value.firstOrNull { it.id == id }
         override suspend fun upsert(alert: AlertEntity) {
             alertsFlow.value = alertsFlow.value.filterNot { it.id == alert.id } + alert
         }

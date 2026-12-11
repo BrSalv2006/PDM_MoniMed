@@ -1,6 +1,9 @@
 package pt.ubi.di.pdm.monimed.data.sync
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import co.touchlab.kermit.Logger
@@ -9,7 +12,10 @@ import com.google.firebase.installations.FirebaseInstallations
 import com.google.firebase.messaging.FirebaseMessaging
 import com.powersync.ExperimentalPowerSyncAPI
 import com.powersync.PowerSyncDatabase
-import com.powersync.connector.supabase.SupabaseConnector
+import com.powersync.connector.supabase.SupabaseAuthenticator
+import com.powersync.connectors.MutationUploader
+import com.powersync.db.crud.CrudEntry
+import com.powersync.db.crud.UpdateType
 import com.powersync.db.schema.RawTable
 import com.powersync.db.schema.RawTableSchema
 import com.powersync.db.schema.Schema
@@ -25,6 +31,8 @@ import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.postgrest.exception.PostgrestRestException
+import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.rpc
@@ -36,15 +44,20 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import pt.ubi.di.pdm.monimed.BuildConfig
@@ -100,6 +113,61 @@ private data class RemoteAlertInsertDto(
 
 @Serializable
 private data class IdOnlyDto(val id: String)
+
+private val uploadJson = Json { encodeDefaults = true }
+
+private fun UserProfileEntity.toRemoteDto(): RemoteUserProfileDto = RemoteUserProfileDto(
+    id = id,
+    profileType = profileType,
+    name = name,
+    phone = phone,
+    sosPhone = sosPhone,
+    caregiverCode = caregiverCode,
+    photoUri = photoUri,
+    fcmToken = fcmToken,
+    fallDetectionEnabled = fallDetectionEnabled,
+    createdAt = createdAt
+)
+
+private fun PatientEntity.toRemoteDto(): RemotePatientDto = RemotePatientDto(
+    id = id,
+    caregiverId = caregiverId,
+    patientAuthId = patientAuthId,
+    patientCode = patientCode,
+    name = name,
+    age = age,
+    address = address,
+    phone = phone,
+    fallDetectionEnabled = fallDetectionEnabled,
+    photoUri = photoUri,
+    createdAt = createdAt
+)
+
+private fun AlertEntity.toRemoteDto(): RemoteAlertInsertDto = RemoteAlertInsertDto(
+    id = id,
+    patientId = patientId,
+    type = type,
+    title = title,
+    description = description,
+    timeLabel = timeLabel,
+    latitude = latitude,
+    longitude = longitude,
+    resolved = resolved,
+    createdAt = createdAt
+)
+
+private inline fun <reified T> encodeDtoWithoutBlankTimestamp(
+    dto: T,
+    timestampKey: String = "created_at"
+): JsonObject {
+    val obj = uploadJson.encodeToJsonElement(dto).jsonObject
+    val tsValue = obj[timestampKey]?.jsonPrimitive?.contentOrNull
+    return if (tsValue.isNullOrBlank()) {
+        JsonObject(obj.filterKeys { it != timestampKey })
+    } else {
+        obj
+    }
+}
 
 data class AuthenticatedUserSummary(
     val id: String,
@@ -222,6 +290,12 @@ class MoniMedSyncManager(
     private var powerSyncDb: PowerSyncDatabase? = null
     private var isSyncConnected = false
 
+    @Volatile
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    @Volatile
+    private var sawNetworkLoss = false
+
     override fun currentUserOrNull(): AuthenticatedUserSummary? {
         val user = supabase.auth.currentUserOrNull() ?: return null
         val metadata = user.userMetadata
@@ -253,29 +327,101 @@ class MoniMedSyncManager(
             }
 
             if (!isSyncConnected) {
-                // shortcut: SupabaseConnector deprecated in 1.16.1; migrate to split SupabaseAuthenticator/Uploader before 2.0
-                @Suppress("DEPRECATION")
-                val connector = SupabaseConnector(
+                val authenticator = SupabaseAuthenticator(supabase)
+                val uploader = MoniMedSupabaseUploader(
                     supabaseClient = supabase,
-                    powerSyncEndpoint = BuildConfig.POWERSYNC_URL
+                    roomDb = roomDb,
+                    syncLogger = syncLogger
                 )
-                ps.connect(connector)
+                ps.connect(
+                    endpoint = BuildConfig.POWERSYNC_URL,
+                    authenticator = authenticator,
+                    uploader = uploader
+                )
                 isSyncConnected = true
             }
         }
     }
 
-    private suspend fun ensureOpenPowerSyncLocked(): PowerSyncDatabase =
-        powerSyncDb ?: PowerSyncDatabase.opened(
+    private suspend fun ensureOpenPowerSyncLocked(): PowerSyncDatabase {
+        ensureNetworkCallbackRegisteredLocked()
+        return powerSyncDb ?: PowerSyncDatabase.opened(
             pool = RoomConnectionPool(db = roomDb, schema = schema),
             scope = syncScope,
             schema = schema,
             identifier = "monimed.db",
             logger = syncLogger
         ).also { opened ->
+            // Wait for PowerSync core initialization (powersync_init + powersync_replace_schema) before triggers.
+            opened.getPowerSyncVersion()
             ensureCrudTriggers(opened, schema)
             powerSyncDb = opened
         }
+    }
+
+    private fun ensureNetworkCallbackRegisteredLocked() {
+        if (networkCallback != null) return
+        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        val hasValidatedInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        sawNetworkLoss = !hasValidatedInternet
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: Network) {
+                sawNetworkLoss = true
+            }
+
+            override fun onUnavailable() {
+                sawNetworkLoss = true
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities
+            ) {
+                val validated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (!validated || !sawNetworkLoss) return
+                sawNetworkLoss = false
+                syncScope.launch {
+                    handleNetworkRestored()
+                }
+            }
+        }
+        runCatching {
+            cm.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        }.onFailure { error ->
+            syncLogger.w(error) { "Failed to register network callback for offline sync recovery" }
+        }
+    }
+
+    private suspend fun handleNetworkRestored() {
+        if (!isConfigured) return
+        if (supabase.auth.sessionStatus.value is SessionStatus.RefreshFailure) {
+            try {
+                supabase.auth.refreshCurrentSession()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                syncLogger.w(e) { "Session refresh failed when connectivity returned" }
+            }
+        }
+        val shouldFlushPending = syncMutex.withLock {
+            val ps = powerSyncDb
+            isSyncConnected && ps != null && runCatching { ps.getNextCrudTransaction() != null }.getOrDefault(false)
+        }
+        if (shouldFlushPending) {
+            try {
+                startSync(forceReconnect = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                syncLogger.w(e) { "Failed to wake PowerSync upload queue on connectivity restore" }
+            }
+        }
+    }
 
     private suspend fun ensureCrudTriggers(ps: PowerSyncDatabase, schema: Schema) {
         ps.writeTransaction { tx ->
@@ -588,20 +734,10 @@ class MoniMedSyncManager(
         if (!isConfigured || supabase.auth.currentSessionOrNull() == null) return
         try {
             withTimeoutOrNull(ALERT_DISPATCH_TIMEOUT_MS) {
-                supabase.postgrest["alerts"].upsert(
-                    RemoteAlertInsertDto(
-                        id = alert.id,
-                        patientId = alert.patientId,
-                        type = alert.type,
-                        title = alert.title,
-                        description = alert.description,
-                        timeLabel = alert.timeLabel,
-                        latitude = alert.latitude,
-                        longitude = alert.longitude,
-                        resolved = alert.resolved,
-                        createdAt = alert.createdAt
-                    )
-                )
+                supabase.postgrest[TABLE_ALERTS].upsert(alert.toRemoteDto()) {
+                    onConflict = "id"
+                    ignoreDuplicates = true
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -649,11 +785,185 @@ class MoniMedSyncManager(
     }
 
     override fun close() {
+        networkCallback?.let { callback ->
+            try {
+                appContext.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
+            } catch (_: Exception) {
+            }
+            networkCallback = null
+        }
         syncScope.cancel()
         sessionManager.close()
         if (isRoomInitialized) {
             roomDb.close()
         }
+    }
+}
+
+private const val TABLE_ALERTS = "alerts"
+
+private val FATAL_POSTGRES_CODE_PATTERNS = listOf(
+    Regex("^22...$"),
+    Regex("^23...$"),
+    Regex("^42501$")
+)
+
+internal fun isFatalPostgresError(code: String?): Boolean {
+    val normalized = code?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+    return FATAL_POSTGRES_CODE_PATTERNS.any { it.matches(normalized) }
+}
+
+/**
+ * Discards a queued CRUD transaction only when Supabase returns an actual [PostgrestRestException]
+ * carrying a non-retryable Postgres SQLSTATE. Network/offline errors and stale state never discard.
+ */
+internal fun shouldDiscardCrudException(throwable: Throwable): Boolean =
+    throwable is PostgrestRestException && isFatalPostgresError(throwable.code)
+
+/**
+ * Stateless PowerSync [MutationUploader] replacing deprecated `SupabaseConnector`.
+ */
+@OptIn(ExperimentalPowerSyncAPI::class)
+private class MoniMedSupabaseUploader(
+    private val supabaseClient: SupabaseClient,
+    private val roomDb: MoniMedDatabase,
+    private val syncLogger: Logger
+) : MutationUploader {
+
+    override suspend fun uploadMutations(onDatabase: PowerSyncDatabase) {
+        val transaction = onDatabase.getNextCrudTransaction() ?: return
+        var lastEntry: CrudEntry? = null
+        try {
+            for (entry in transaction.crud) {
+                lastEntry = entry
+                uploadCrudEntry(entry)
+            }
+            transaction.complete(null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (shouldDiscardCrudException(e)) {
+                val pgCode = (e as? PostgrestRestException)?.code
+                syncLogger.e(e) { "Fatal Postgres error ($pgCode) uploading $lastEntry; discarding" }
+                transaction.complete(null)
+                return
+            }
+            syncLogger.w(e) { "Transient error uploading $lastEntry; keeping in ps_crud for retry" }
+            throw e
+        }
+    }
+
+    private suspend fun uploadCrudEntry(entry: CrudEntry) {
+        val table = supabaseClient.from(entry.table)
+        when (entry.op) {
+            UpdateType.PUT -> {
+                val data = buildMap {
+                    put("id", JsonPrimitive(entry.id))
+                    entry.opData?.jsonValues?.let { putAll(it) }
+                }
+                table.upsert(data) {
+                    if (entry.table == TABLE_ALERTS) {
+                        onConflict = "id"
+                        ignoreDuplicates = true
+                    }
+                }
+            }
+
+            UpdateType.PATCH -> {
+                val patchValues = entry.opData?.jsonValues
+                if (patchValues == null || patchValues.isEmpty()) return
+                val updated = table.update(patchValues) {
+                    select(Columns.list("id"))
+                    filter { eq("id", entry.id) }
+                }.decodeList<IdOnlyDto>()
+                if (updated.isEmpty()) {
+                    // PostgREST returns 204/[] when no row matched; recover by upserting full local row.
+                    val fullRow = readLocalRowAsJson(entry.table, entry.id)
+                    if (fullRow != null) {
+                        table.upsert(fullRow) {
+                            if (entry.table == TABLE_ALERTS) {
+                                onConflict = "id"
+                                ignoreDuplicates = true
+                            }
+                        }
+                    }
+                }
+            }
+
+            UpdateType.DELETE -> {
+                table.delete {
+                    filter { eq("id", entry.id) }
+                }
+            }
+        }
+    }
+
+    private suspend fun readLocalRowAsJson(tableName: String, id: String): JsonObject? = when (tableName) {
+        "user_profiles" -> roomDb.userProfileDao().getById(id)?.let { row ->
+            encodeDtoWithoutBlankTimestamp(row.toRemoteDto())
+        }
+
+        "patients" -> roomDb.patientDao().getById(id)?.let { row ->
+            encodeDtoWithoutBlankTimestamp(row.toRemoteDto())
+        }
+
+        "medications" -> roomDb.medicationDao().getById(id)?.let { row ->
+            buildJsonObject {
+                put("id", row.id)
+                put("patient_id", row.patientId)
+                put("name", row.name)
+                put("dosage", row.dosage)
+                put("schedules", Json.encodeToString(row.schedules))
+                put("current_stock", row.currentStock)
+                put("minimum_stock", row.minimumStock)
+                put("photo_uri", row.photoUri)
+                put("is_active", row.isActive)
+            }
+        }
+
+        "doses" -> roomDb.doseDao().getById(id)?.let { row ->
+            buildJsonObject {
+                put("id", row.id)
+                put("patient_id", row.patientId)
+                put("medication_id", row.medicationId)
+                put("dose_date", row.doseDate)
+                put("scheduled_time", row.scheduledTime)
+                put("taken", row.taken)
+                put("taken_at", row.takenAt)
+                if (row.createdAt.isNotBlank()) put("created_at", row.createdAt)
+            }
+        }
+
+        "appointments" -> roomDb.appointmentDao().getById(id)?.let { row ->
+            buildJsonObject {
+                put("id", row.id)
+                put("patient_id", row.patientId)
+                put("specialty", row.specialty)
+                put("date", row.date)
+                put("short_date", row.shortDate)
+                put("time", row.time)
+                put("location", row.location)
+                put("notes", row.notes)
+                put("is_upcoming", row.isUpcoming)
+            }
+        }
+
+        "blood_pressure_records" -> roomDb.bloodPressureDao().getById(id)?.let { row ->
+            buildJsonObject {
+                put("id", row.id)
+                put("patient_id", row.patientId)
+                put("recorded_label", row.recordedLabel)
+                put("systolic", row.systolic)
+                put("diastolic", row.diastolic)
+                if (row.recordedAt.isNotBlank()) put("recorded_at", row.recordedAt)
+            }
+        }
+
+        TABLE_ALERTS -> roomDb.alertDao().getById(id)?.let { row ->
+            encodeDtoWithoutBlankTimestamp(row.toRemoteDto())
+        }
+
+        else -> null
     }
 }
 

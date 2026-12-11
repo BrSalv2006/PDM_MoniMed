@@ -537,21 +537,27 @@ class MoniMedRepository(
     ) {
         val nowIso = Instant.now().toString()
         val localMedsById = localStore.medication.observeAll().first().associateBy { it.id }
-
-        for (medUi in medications) {
-            val medEntity = localMedsById[medUi.id] ?: continue
-            localStore.dose.upsert(
-                DoseEntity(
-                    id = DoseEntity.deterministicId(medEntity.id, doseDate, slot),
-                    patientId = medEntity.patientId,
-                    medicationId = medEntity.id,
-                    doseDate = doseDate,
-                    scheduledTime = slot,
-                    taken = true,
-                    takenAt = nowIso,
-                    createdAt = nowIso
+        val dosesToUpsert = buildList {
+            for (medUi in medications) {
+                val medEntity = localMedsById[medUi.id] ?: continue
+                val doseId = DoseEntity.deterministicId(medEntity.id, doseDate, slot)
+                val existingDose = localStore.dose.getById(doseId)
+                add(
+                    DoseEntity(
+                        id = doseId,
+                        patientId = medEntity.patientId,
+                        medicationId = medEntity.id,
+                        doseDate = doseDate,
+                        scheduledTime = slot,
+                        taken = true,
+                        takenAt = nowIso,
+                        createdAt = existingDose?.createdAt?.takeIf { it.isNotBlank() } ?: nowIso
+                    )
                 )
-            )
+            }
+        }
+        if (dosesToUpsert.isNotEmpty()) {
+            localStore.dose.upsertAll(dosesToUpsert)
         }
     }
 
@@ -568,18 +574,20 @@ class MoniMedRepository(
             !medication.takenToday -> slots.firstOrNull { it !in medication.takenSlotsToday } ?: slots.first()
             else -> slots.lastOrNull { it in medication.takenSlotsToday } ?: slots.last()
         }
-        val newState = targetSlot !in medication.takenSlotsToday
+        val doseId = DoseEntity.deterministicId(medEntity.id, doseDate, targetSlot)
+        val existingDose = localStore.dose.getById(doseId)
+        val newState = !(existingDose?.taken ?: (targetSlot in medication.takenSlotsToday))
 
         localStore.dose.upsert(
             DoseEntity(
-                id = DoseEntity.deterministicId(medEntity.id, doseDate, targetSlot),
+                id = doseId,
                 patientId = medEntity.patientId,
                 medicationId = medEntity.id,
                 doseDate = doseDate,
                 scheduledTime = targetSlot,
                 taken = newState,
                 takenAt = if (newState) nowIso else null,
-                createdAt = nowIso
+                createdAt = existingDose?.createdAt?.takeIf { it.isNotBlank() } ?: nowIso
             )
         )
     }

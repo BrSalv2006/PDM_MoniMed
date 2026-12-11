@@ -197,6 +197,12 @@ class MoniMedViewModel(
 
     init {
         viewModelScope.launch {
+            try {
+                repository.ensureDatabaseReady()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
             combine(
                 explicitSignOut,
                 isAuthTransitionInProgress,

@@ -631,6 +631,13 @@ begin
   update public.patients
      set patient_auth_id = null
    where patient_auth_id = v_uid;
+
+  delete from public.link_attempts
+   where user_id = v_uid;
+
+  delete from auth.users
+   where id = v_uid
+     and is_anonymous is true;
 end;
 $$;
 
