@@ -47,6 +47,9 @@ import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 import pt.ubi.di.pdm.monimed.ui.state.PendingOtpChallenge
 import pt.ubi.di.pdm.monimed.ui.state.UiText
 import java.time.LocalDate
+import java.time.LocalDateTime
+import pt.ubi.di.pdm.monimed.ui.state.observeScheduledMedications
+import pt.ubi.di.pdm.monimed.notifications.ReminderAccount
 
 /**
  * Shared MVVM ViewModel for the MoniMed application.
@@ -159,24 +162,26 @@ class MoniMedViewModel(
         initialValue = emptyList()
     )
 
+    internal val reminderAccount = combine(
+        repository.observeCurrentProfile(), patients
+    ) { profile, rows -> ReminderAccount.resolve(profile, rows) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val medications: StateFlow<List<MedicationUi>> = currentDateFlow.flatMapLatest { date ->
-        combine(
-            repository.observeMedications(),
-            repository.observeDosesByDate(date)
-        ) { medicationEntities, dosesForDate ->
-            val dosesByMedicationId = dosesForDate.groupBy { it.medicationId }
-            medicationEntities.map { entity ->
-                entity.toUi(dosesByMedicationId[entity.id].orEmpty())
-            }
-        }
+        repository.observeScheduledMedications(LocalDate.parse(date))
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList()
     )
 
-    val appointments: StateFlow<List<AppointmentUi>> = repository.observeAppointments().stateIn(
+    private val appointmentRefresh = MutableStateFlow(0L)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val appointments: StateFlow<List<AppointmentUi>> = appointmentRefresh.flatMapLatest {
+        repository.observeAppointments()
+    }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList()
@@ -247,6 +252,8 @@ class MoniMedViewModel(
     }
 
     fun refreshCurrentDate() {
+        // ON_RESUME can follow a minute change without a date change.
+        appointmentRefresh.value++
         val today = LocalDate.now().toString()
         if (currentDateFlow.value != today) {
             savedStateHandle[KEY_CURRENT_DATE] = today
@@ -563,7 +570,8 @@ class MoniMedViewModel(
         schedules: List<String>,
         currentStock: Int,
         minimumStock: Int,
-        isActive: Boolean = true
+        isActive: Boolean = true,
+        onSaved: () -> Unit = {}
     ) {
         launchSafely {
             repository.saveMedication(
@@ -576,6 +584,7 @@ class MoniMedViewModel(
                 minimumStock = minimumStock,
                 isActive = isActive
             )
+            onSaved()
         }
     }
 
@@ -585,9 +594,9 @@ class MoniMedViewModel(
         }
     }
 
-    fun markDosesForSlot(slot: String, medicationsToMark: List<MedicationUi>) {
+    fun markDosesForSlot(scheduledAt: LocalDateTime, medicationsToMark: List<MedicationUi>) {
         launchSafely {
-            repository.markDosesForSlot(slot, medicationsToMark, currentDateFlow.value)
+            repository.markDosesForSlot(scheduledAt.toLocalTime().toString(), medicationsToMark, scheduledAt.toLocalDate().toString())
         }
     }
 

@@ -1,6 +1,11 @@
 package pt.ubi.di.pdm.monimed.ui.state
 
-import java.time.Duration
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import pt.ubi.di.pdm.monimed.data.repository.MoniMedRepositoryContract
+import pt.ubi.di.pdm.monimed.data.repository.toUi
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -26,41 +31,64 @@ enum class MedicationReminderStage(val offsetMinutes: Long) {
 
 /** Represents the earliest untaken medication slot currently inside the [-30 min, +2h] window. */
 data class DueMedicationSlot(
-    val slot: String,
+    val scheduledAt: LocalDateTime,
     val medications: List<MedicationUi>
-)
+) {
+    val slot: String get() = scheduledAt.format(TIME_SLOT_FORMATTER)
+}
 
 /** Parses a `"HH:mm"` schedule token into a [LocalTime], returning `null` if malformed. */
 fun parseScheduleSlot(slot: String): LocalTime? =
     runCatching { LocalTime.parse(slot.trim(), TIME_SLOT_FORMATTER) }.getOrNull()
 
-/** Returns `true` when [now] falls within 30 minutes before to 2 hours after [slot]. */
-fun isSlotWithinDueWindow(slot: String, now: LocalTime): Boolean {
-    val scheduled = parseScheduleSlot(slot) ?: return false
-    val deltaMinutes = Duration.between(scheduled, now).toMinutes()
-    return deltaMinutes in -DUE_BEFORE_MINUTES..DUE_AFTER_MINUTES
+internal fun MoniMedRepositoryContract.observeScheduledMedications(today: LocalDate): Flow<List<MedicationUi>> =
+    combine(
+        observeMedications(),
+        observeDosesByDate(today.minusDays(1).toString()),
+        observeDosesByDate(today.toString()),
+        observeDosesByDate(today.plusDays(1).toString())
+    ) { medications, yesterday, current, tomorrow ->
+        val taken = (yesterday + current + tomorrow).filter { it.taken }.groupBy { it.medicationId }
+        medications.map { med ->
+            val doses = taken[med.id].orEmpty()
+            med.toUi(doses.filter { it.doseDate == today.toString() }).copy(
+                takenSlotsByDate = doses.groupBy { LocalDate.parse(it.doseDate) }
+                    .mapValues { (_, rows) -> rows.map { it.scheduledTime }.toSet() }
+            )
+        }
+    }
+
+internal fun MedicationUi.isTakenOn(date: LocalDate, slot: String, today: LocalDate): Boolean =
+    if (takenSlotsByDate.isEmpty()) date == today && slot in takenSlotsToday
+    else slot in takenSlotsByDate[date].orEmpty()
+
+private fun dueTime(slot: String, now: LocalDateTime): LocalDateTime? {
+    val time = parseScheduleSlot(slot) ?: return null
+    val earliest = now.minusMinutes(DUE_AFTER_MINUTES)
+    val latest = now.plusMinutes(DUE_BEFORE_MINUTES)
+    val first = earliest.toLocalDate().atTime(time)
+    val candidate = if (first < earliest) first.plusDays(1) else first
+    return candidate.takeIf { it <= latest }
 }
 
-/**
- * Picks the earliest pending dose slot currently within the [-30 min, +2h] window,
- * grouping all active medications scheduled and still untaken for that slot.
- */
+fun isSlotWithinDueWindow(slot: String, now: LocalTime): Boolean =
+    dueTime(slot, LocalDate.now().atTime(now)) != null
+
+fun findCurrentDueMedicationSlot(medications: List<MedicationUi>, now: LocalTime): DueMedicationSlot? =
+    findCurrentDueMedicationSlot(medications, LocalDate.now().atTime(now))
+
 fun findCurrentDueMedicationSlot(
     medications: List<MedicationUi>,
-    now: LocalTime = LocalTime.now()
+    now: LocalDateTime = LocalDateTime.now()
 ): DueMedicationSlot? {
     val active = medications.filter { it.isActive }
-    val dueSlot = active
-        .asSequence()
-        .flatMap { med ->
-            med.schedules
-                .asSequence()
-                .filter { slot -> slot !in med.takenSlotsToday && isSlotWithinDueWindow(slot, now) }
+    val pending = active.flatMap { med ->
+        med.schedules.distinct().mapNotNull { slot ->
+            val scheduled = dueTime(slot, now) ?: return@mapNotNull null
+            if (med.isTakenOn(scheduled.toLocalDate(), slot, now.toLocalDate())) null
+            else scheduled to med
         }
-        .minWithOrNull(compareBy { parseScheduleSlot(it) ?: LocalTime.MAX })
-        ?: return null
-
-    val medsForSlot = active.filter { dueSlot in it.schedules && dueSlot !in it.takenSlotsToday }
-    if (medsForSlot.isEmpty()) return null
-    return DueMedicationSlot(slot = dueSlot, medications = medsForSlot)
+    }
+    val earliest = pending.minOfOrNull { it.first } ?: return null
+    return DueMedicationSlot(earliest, pending.filter { it.first == earliest }.map { it.second })
 }

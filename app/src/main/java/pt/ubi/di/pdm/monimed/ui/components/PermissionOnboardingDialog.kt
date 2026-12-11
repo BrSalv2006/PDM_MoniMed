@@ -1,12 +1,10 @@
 package pt.ubi.di.pdm.monimed.ui.components
 
 import android.Manifest
-import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.notifications.hasLocationPermission
@@ -42,14 +39,11 @@ data class SpecialPermissionsState(
     val showFullScreenIntent: Boolean,
     val fullScreenIntentGranted: Boolean,
     val showOverlay: Boolean,
-    val overlayGranted: Boolean,
-    val showExactAlarm: Boolean,
-    val exactAlarmGranted: Boolean
+    val overlayGranted: Boolean
 ) {
     val hasPending: Boolean
         get() = (showFullScreenIntent && !fullScreenIntentGranted) ||
-            (showOverlay && !overlayGranted) ||
-            (showExactAlarm && !exactAlarmGranted)
+            (showOverlay && !overlayGranted)
 }
 
 internal fun readSpecialPermissionsState(
@@ -70,22 +64,12 @@ internal fun readSpecialPermissionsState(
 
     val overlayGranted = Settings.canDrawOverlays(context)
 
-    val am = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        context.getSystemService(AlarmManager::class.java)
-    } else {
-        null
-    }
-    val exactAlarmGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-        (am?.canScheduleExactAlarms() ?: true)
-
     return SpecialPermissionsState(
         showFullScreenIntent = (isPatient || isCaregiver) &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
         fullScreenIntentGranted = fsiGranted,
         showOverlay = isPatient,
-        overlayGranted = overlayGranted,
-        showExactAlarm = isPatient && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !exactAlarmGranted,
-        exactAlarmGranted = exactAlarmGranted
+        overlayGranted = overlayGranted
     )
 }
 
@@ -95,12 +79,6 @@ internal fun collectMissingRuntimePermissions(
 ): List<String> {
     if (role == ActiveSessionRole.DISCONNECTED) return emptyList()
     val missing = mutableListOf<String>()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-        PackageManager.PERMISSION_GRANTED
-    ) {
-        missing += Manifest.permission.POST_NOTIFICATIONS
-    }
     val isPatient = role == ActiveSessionRole.DEPENDENT_PATIENT ||
         role == ActiveSessionRole.AUTONOMOUS_PATIENT
     if (isPatient && !hasLocationPermission(context)) {
@@ -121,7 +99,7 @@ internal fun openOverlayPermissionSettings(context: Context) {
     }
 }
 
-private fun openSpecialPermissionSettings(context: Context, action: String) {
+internal fun openSpecialPermissionSettings(context: Context, action: String) {
     val intent = Intent(action, "package:${context.packageName}".toUri())
     try {
         context.startActivity(intent)
@@ -131,7 +109,7 @@ private fun openSpecialPermissionSettings(context: Context, action: String) {
 
 /**
  * Guided permission onboarding modal shown immediately after entering a profile
- * whenever special background/lockscreen/alarm permissions remain disabled.
+ * whenever special background/lockscreen permissions remain disabled.
  */
 @Composable
 fun PermissionOnboardingDialog(
@@ -185,20 +163,6 @@ fun PermissionOnboardingDialog(
                         description = stringResource(R.string.permissions_item_overlay_desc),
                         granted = state.overlayGranted,
                         onEnableClick = { openOverlayPermissionSettings(context) }
-                    )
-                }
-
-                if (state.showExactAlarm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    PermissionOnboardingRow(
-                        title = stringResource(R.string.permissions_item_exact_alarm_title),
-                        description = stringResource(R.string.permissions_item_exact_alarm_desc),
-                        granted = state.exactAlarmGranted,
-                        onEnableClick = {
-                            openSpecialPermissionSettings(
-                                context,
-                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
-                            )
-                        }
                     )
                 }
             }

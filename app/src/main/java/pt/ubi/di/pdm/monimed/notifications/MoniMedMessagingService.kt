@@ -16,7 +16,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import pt.ubi.di.pdm.monimed.MainActivity
 import pt.ubi.di.pdm.monimed.MoniMedApplication
 import pt.ubi.di.pdm.monimed.R
@@ -49,6 +52,10 @@ class MoniMedMessagingService @JvmOverloads constructor(
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
+        if (message.data["type"] == "MISSED_DOSE" && !acceptsMissedDose(message)) {
+            Log.i(TAG, "Skipped missed dose: inactive recipient, unlinked patient or notifications disabled")
+            return
+        }
         when (message.data["type"]) {
             "SOS" -> handleSosPush(message)
             "MISSED_DOSE" -> handleAlertPush(
@@ -68,6 +75,29 @@ class MoniMedMessagingService @JvmOverloads constructor(
                 isUrgent = true
             )
             else -> return
+        }
+    }
+
+    // Firebase invokes this callback on a worker thread. Finish the recipient check
+    // before returning, while the service still has a guaranteed execution window.
+    private fun acceptsMissedDose(message: RemoteMessage): Boolean {
+        val patientId = message.data["patient_id"] ?: return false
+        val app = applicationContext as MoniMedApplication
+        return try {
+            runBlocking {
+                withTimeoutOrNull(5_000L) {
+                    val repo = app.repository
+                    repo.ensureDatabaseReady()
+                    val account = ReminderAccount.resolve(
+                        repo.observeCurrentProfile().first(), repo.observePatients().first()
+                    )
+                    account != null && account.caregiver && account.owns(patientId) &&
+                        MedicationReminderScheduler.canReceive(app, account)
+                } == true
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to verify missed-dose recipient", e)
+            false
         }
     }
 
@@ -183,6 +213,14 @@ class MoniMedMessagingService @JvmOverloads constructor(
             builder.setCategory(NotificationCompat.CATEGORY_ALARM)
         }
 
+        if (channelId == CHANNEL_ID_MISSED_DOSE) {
+            val channel = manager.getNotificationChannel(channelId)
+            if (!manager.areNotificationsEnabled() || channel?.importance == NotificationManager.IMPORTANCE_NONE) {
+                Log.w(TAG, "Missed-dose notification blocked by Android")
+                return
+            }
+            Log.i(TAG, "Posting missed-dose notification, sound=${channel?.sound != null}")
+        }
         manager.notify(notificationId, builder.build())
     }
 

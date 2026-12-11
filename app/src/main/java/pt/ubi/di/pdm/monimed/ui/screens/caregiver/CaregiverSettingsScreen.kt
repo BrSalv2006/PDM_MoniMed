@@ -76,7 +76,8 @@ fun CaregiverSettingsScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     needsRemoteReauth: Boolean = false,
-    onCheckPendingUploads: suspend () -> Boolean = { false }
+    onCheckPendingUploads: suspend () -> Boolean = { false },
+    notificationSettings: @Composable () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -198,6 +199,8 @@ fun CaregiverSettingsScreen(
                     )
                 }
             }
+
+            notificationSettings()
 
             // 6-digit pairing PIN Card
             Card(

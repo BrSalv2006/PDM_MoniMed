@@ -90,6 +90,7 @@ import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 import pt.ubi.di.pdm.monimed.ui.viewmodel.CaregiverUnlockResult
 import java.time.LocalTime
+import java.time.LocalDateTime
 
 /**
  * Accessible home screen shared by Dependent and Autonomous Patients.
@@ -103,7 +104,7 @@ fun PatientHomeScreen(
     nextAppointment: AppointmentUi?,
     latestBloodPressure: BloodPressureUi?,
     onOpenMedications: () -> Unit,
-    onMarkNextDoseGroup: (slot: String, List<MedicationUi>) -> Unit,
+    onMarkNextDoseGroup: (scheduledAt: LocalDateTime, List<MedicationUi>) -> Unit,
     onOpenBloodPressure: () -> Unit,
     onOpenAppointments: () -> Unit,
     onOpenSos: () -> Unit,
@@ -116,7 +117,8 @@ fun PatientHomeScreen(
     onVerifyCaregiverPin: suspend (String) -> CaregiverUnlockResult = { CaregiverUnlockResult.InvalidCode },
     onCheckPendingUploads: suspend () -> Boolean = { false },
     onSignOut: () -> Unit = {},
-    currentTimeOverride: LocalTime? = null
+    currentTimeOverride: LocalTime? = null,
+    notificationSettings: @Composable () -> Unit = {}
 ) {
     val context = LocalContext.current
     val statusColors = LocalMoniMedStatusColors.current
@@ -138,17 +140,17 @@ fun PatientHomeScreen(
     var needsOverlayPermission by remember(fallDetectionEnabled) {
         mutableStateOf(fallDetectionEnabled && !Settings.canDrawOverlays(context))
     }
-    var currentTime by remember { mutableStateOf(LocalTime.now()) }
+    var currentTime by remember { mutableStateOf(LocalDateTime.now()) }
 
     LaunchedEffect(Unit) {
         while (true) {
             delay(30_000L)
-            currentTime = LocalTime.now()
+            currentTime = LocalDateTime.now()
         }
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        currentTime = LocalTime.now()
+        currentTime = LocalDateTime.now()
         if (fallDetectionEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val nm = context.getSystemService(NotificationManager::class.java)
             needsFullScreenIntentPermission = nm != null && !nm.canUseFullScreenIntent()
@@ -161,11 +163,28 @@ fun PatientHomeScreen(
     val dueSlot = remember(activeMedications, currentTime, currentTimeOverride) {
         findCurrentDueMedicationSlot(
             medications = activeMedications,
-            now = currentTimeOverride ?: currentTime
+            now = currentTimeOverride?.let { currentTime.toLocalDate().atTime(it) } ?: currentTime
         )
     }
     val hasPendingDosesToday = remember(activeMedications) {
         activeMedications.any { !it.takenToday }
+    }
+
+    if (!isAutonomous && showAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showAccountDialog = false },
+            title = { Text(stringResource(R.string.settings_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    notificationSettings()
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAccountDialog = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+        )
     }
 
     if (isAutonomous && showAccountDialog) {
@@ -187,7 +206,11 @@ fun PatientHomeScreen(
             onDismissRequest = { showAccountDialog = false },
             title = { Text(stringResource(R.string.patient_my_account_cd), fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    notificationSettings()
                     Text(
                         text = stringResource(R.string.patient_sos_contact_title),
                         style = MaterialTheme.typography.labelLarge
@@ -437,13 +460,11 @@ fun PatientHomeScreen(
                     }
                 },
                 actions = {
-                    if (isAutonomous) {
-                        IconButton(onClick = { showAccountDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = stringResource(R.string.patient_my_account_cd)
-                            )
-                        }
+                    IconButton(onClick = { showAccountDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = stringResource(R.string.settings_title)
+                        )
                     }
                 }
             )
@@ -566,7 +587,7 @@ fun PatientHomeScreen(
                         }
                         Spacer(modifier = Modifier.height(14.dp))
                         Button(
-                            onClick = { onMarkNextDoseGroup(dueSlot.slot, dueSlot.medications) },
+                            onClick = { onMarkNextDoseGroup(dueSlot.scheduledAt, dueSlot.medications) },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary

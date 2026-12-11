@@ -126,7 +126,8 @@ fun CaregiverMainScaffold(
     onResolveAlert: (id: String) -> Unit = {},
     onToggleMedicationTaken: (MedicationUi, slot: String?) -> Unit = { _, _ -> },
     onRecordBloodPressure: (patientId: String, systolic: Int, diastolic: Int) -> Unit = { _, _, _ -> },
-    onDeleteBloodPressure: (id: String) -> Unit = {}
+    onDeleteBloodPressure: (id: String) -> Unit = {},
+    notificationSettings: @Composable () -> Unit = {}
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(CaregiverTab.HOME) }
     val backStack = rememberNavBackStack(CaregiverNavSavedStateConfig, CaregiverRoute.Tabs)
@@ -297,6 +298,7 @@ fun CaregiverMainScaffold(
 
             entry<CaregiverRoute.Settings> {
                 CaregiverSettingsScreen(
+                    notificationSettings = notificationSettings,
                     settings = settings.copy(caregiverName = resolvedCaregiverName),
                     needsRemoteReauth = needsRemoteReauth,
                     onSaveSettings = onSaveSettings,

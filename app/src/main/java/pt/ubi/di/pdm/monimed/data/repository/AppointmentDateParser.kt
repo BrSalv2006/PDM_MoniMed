@@ -1,16 +1,18 @@
 package pt.ubi.di.pdm.monimed.data.repository
 
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
 import java.util.Locale
 
 internal val PT_LOCALE: Locale = Locale.forLanguageTag("pt-PT")
 private val SHORT_DATE_OUTPUT_FORMATTER = DateTimeFormatter.ofPattern("dd MMM", PT_LOCALE)
 private val SHORT_DATE_INPUT_FORMATTERS = listOf(
-    DateTimeFormatter.ofPattern("d/M/yyyy", Locale.ROOT),
-    DateTimeFormatter.ofPattern("d-M-yyyy", Locale.ROOT),
-    DateTimeFormatter.ISO_LOCAL_DATE
+    DateTimeFormatter.ofPattern("d/M/uuuu", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT),
+    DateTimeFormatter.ofPattern("d-M-uuuu", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT),
+    DateTimeFormatter.ISO_LOCAL_DATE.withResolverStyle(ResolverStyle.STRICT)
 )
 
 internal fun parseAppointmentDate(rawDate: String): LocalDate? {
@@ -23,6 +25,13 @@ internal fun parseAppointmentDate(rawDate: String): LocalDate? {
 
 internal fun parseDateSortKey(date: String): String =
     parseAppointmentDate(date)?.toString() ?: date
+
+private val APPOINTMENT_TIME = Regex("""([01]?[0-9]|2[0-3]):([0-5][0-9])""")
+
+internal fun parseAppointmentTime(rawTime: String): LocalTime? {
+    val (hour, minute) = APPOINTMENT_TIME.matchEntire(rawTime.trim())?.destructured ?: return null
+    return LocalTime.of(hour.toInt(), minute.toInt())
+}
 
 internal fun parseAppointmentDateMillisOrToday(
     rawDate: String,

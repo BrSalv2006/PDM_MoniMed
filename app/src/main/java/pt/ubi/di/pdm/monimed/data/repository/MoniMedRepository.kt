@@ -3,8 +3,11 @@ package pt.ubi.di.pdm.monimed.data.repository
 import co.touchlab.kermit.Logger
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -39,6 +42,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
 
@@ -244,10 +248,20 @@ class MoniMedRepository(
         localStore.dose.observeByDate(doseDate)
 
     override fun observeAppointments(): Flow<List<AppointmentUi>> =
-        localStore.appointment.observeAll().map { list ->
-            val today = LocalDate.now()
-            list.sortedWith(compareBy({ parseDateSortKey(it.date) }, { it.time }))
-                .map { it.toUi(today) }
+        combine(
+            localStore.appointment.observeAll().map { rows ->
+                rows.sortedWith(compareBy({ parseDateSortKey(it.date) }, { parseAppointmentTime(it.time) }))
+            },
+            flow {
+                while (true) {
+                    emit(Unit)
+                    // Recalculate the boundary after every wake-up to avoid accumulating drift.
+                    delay(60_000L - Math.floorMod(System.currentTimeMillis(), 60_000L))
+                }
+            }
+        ) { list, _ ->
+            val now = LocalDateTime.now()
+            list.map { it.toUi(now) }
         }
 
     override fun observeBloodPressureRecords(): Flow<List<BloodPressureUi>> =
@@ -386,7 +400,7 @@ class MoniMedRepository(
 
         val profile = localStore.userProfile.observeCurrentProfile().first()
         if (profile != null) {
-            if (profile.profileType != "CAREGIVER") return
+            if (profile.id != user.id || profile.profileType != "CAREGIVER") return
             if (profile.fcmToken != token) {
                 localStore.userProfile.upsert(profile.copy(fcmToken = token))
             }
@@ -796,6 +810,7 @@ class MoniMedRepository(
 
 internal fun PatientEntity.toUi(): PatientUi = PatientUi(
     id = id,
+    caregiverId = caregiverId,
     name = name,
     age = age,
     address = address,
@@ -829,17 +844,26 @@ internal fun MedicationEntity.toUi(dosesToday: List<DoseEntity> = emptyList()): 
     )
 }
 
-internal fun AppointmentEntity.toUi(today: LocalDate = LocalDate.now()): AppointmentUi = AppointmentUi(
-    id = id,
-    patientId = patientId,
-    specialty = specialty,
-    date = date,
-    shortDate = shortDate,
-    time = time,
-    location = location,
-    notes = notes,
-    isUpcoming = parseDateSortKey(date) >= today.toString()
-)
+internal fun AppointmentEntity.toUi(now: LocalDateTime = LocalDateTime.now()): AppointmentUi {
+    val parsedDate = parseAppointmentDate(date)
+    val parsedTime = parseAppointmentTime(time)
+    val isUpcoming = parsedDate != null && parsedTime != null &&
+        parsedDate.atTime(parsedTime) >= now.truncatedTo(ChronoUnit.MINUTES)
+    return AppointmentUi(
+        id = id,
+        patientId = patientId,
+        specialty = specialty,
+        date = date,
+        shortDate = shortDate,
+        time = time,
+        location = location,
+        notes = notes,
+        isUpcoming = isUpcoming
+    )
+}
+
+internal fun AppointmentEntity.toUi(today: LocalDate): AppointmentUi =
+    toUi(today.atStartOfDay())
 
 internal fun BloodPressureEntity.toUi(): BloodPressureUi = BloodPressureUi(
     id = id,

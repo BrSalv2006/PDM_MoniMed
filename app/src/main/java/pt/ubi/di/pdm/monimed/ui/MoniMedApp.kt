@@ -24,12 +24,16 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import androidx.savedstate.serialization.SavedStateConfiguration
 import co.touchlab.kermit.Logger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.notifications.FallDetectionService
 import pt.ubi.di.pdm.monimed.notifications.MedicationReminderScheduler
+import pt.ubi.di.pdm.monimed.ui.components.MedicationNotificationSettings
 import pt.ubi.di.pdm.monimed.ui.components.PermissionOnboardingDialog
 import pt.ubi.di.pdm.monimed.ui.components.collectMissingRuntimePermissions
 import pt.ubi.di.pdm.monimed.ui.components.readSpecialPermissionsState
@@ -140,12 +144,15 @@ fun MoniMedApp(
     val context = LocalContext.current
 
     val activeSessionRole by viewModel.activeSessionRole.collectAsStateWithLifecycle()
+    val initializing by viewModel.isSessionInitializing.collectAsStateWithLifecycle()
     val needsRemoteReauth by viewModel.needsRemoteReauthBanner.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val caregiverSettings by viewModel.caregiverSettings.collectAsStateWithLifecycle()
     val autonomousProfile by viewModel.autonomousProfile.collectAsStateWithLifecycle()
     val patients by viewModel.patients.collectAsStateWithLifecycle()
     val medications by viewModel.medications.collectAsStateWithLifecycle()
+    val reminderAccount by viewModel.reminderAccount.collectAsStateWithLifecycle()
+    var reminderConfiguredFor by remember { mutableStateOf<String?>(null) }
     val appointments by viewModel.appointments.collectAsStateWithLifecycle()
     val bloodPressureRecords by viewModel.bloodPressureRecords.collectAsStateWithLifecycle()
     val alerts by viewModel.alerts.collectAsStateWithLifecycle()
@@ -170,6 +177,7 @@ fun MoniMedApp(
     }
 
     var runtimePromptedForRole by rememberSaveable { mutableStateOf<String?>(null) }
+    var permissionsReadyForRole by remember { mutableStateOf<ActiveSessionRole?>(null) }
     var onboardingDismissedForRole by rememberSaveable { mutableStateOf<String?>(null) }
     var showPermissionOnboardingDialog by rememberSaveable { mutableStateOf(false) }
     var specialPermissionsState by remember {
@@ -177,6 +185,7 @@ fun MoniMedApp(
     }
 
     fun refreshSpecialPermissionsAndMaybeShow(role: ActiveSessionRole) {
+        permissionsReadyForRole = role
         val updated = readSpecialPermissionsState(context, role)
         specialPermissionsState = updated
         showPermissionOnboardingDialog = role != ActiveSessionRole.DISCONNECTED &&
@@ -187,9 +196,6 @@ fun MoniMedApp(
     val runtimePermissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        if (results[Manifest.permission.POST_NOTIFICATIONS] == true) {
-            viewModel.syncFcmToken()
-        }
         val grantedLocation = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (grantedLocation && monitorTarget != null) {
@@ -204,9 +210,6 @@ fun MoniMedApp(
             } catch (e: Exception) {
                 appLogger.w(e) { "Unable to refresh fall detection service after location grant" }
             }
-        }
-        if (isPatientRole) {
-            MedicationReminderScheduler.syncAlarms(context, medications, enabled = true)
         }
         refreshSpecialPermissionsAndMaybeShow(activeSessionRole)
     }
@@ -235,6 +238,7 @@ fun MoniMedApp(
     LaunchedEffect(activeSessionRole) {
         when (activeSessionRole) {
             ActiveSessionRole.DISCONNECTED -> {
+                permissionsReadyForRole = null
                 runtimePromptedForRole = null
                 onboardingDismissedForRole = null
                 showPermissionOnboardingDialog = false
@@ -285,11 +289,50 @@ fun MoniMedApp(
         }
     }
 
-    LaunchedEffect(isPatientRole, medications) {
-        MedicationReminderScheduler.syncAlarms(
-            context = context,
-            medications = medications,
-            enabled = isPatientRole
+    val account = reminderAccount?.takeIf {
+        when (activeSessionRole) {
+            ActiveSessionRole.CAREGIVER -> it.caregiver
+            ActiveSessionRole.AUTONOMOUS_PATIENT -> !it.caregiver && !it.dependent
+            ActiveSessionRole.DEPENDENT_PATIENT -> it.dependent
+            ActiveSessionRole.DISCONNECTED -> false
+        }
+    }
+    LaunchedEffect(initializing, activeSessionRole, account, medications) {
+        if (initializing) return@LaunchedEffect
+        if (activeSessionRole == ActiveSessionRole.DISCONNECTED) {
+            reminderConfiguredFor = null
+            MedicationReminderScheduler.syncAlarms(context, emptyList(), null)
+        } else if (account != null && account.patients.isNotEmpty() && medications.isNotEmpty()) {
+            MedicationReminderScheduler.syncAlarms(context, medications, account)
+        } else {
+            // Empty initial StateFlow values must not erase saved alarms while Room loads.
+            try {
+                withContext(Dispatchers.IO) {
+                    MedicationReminderScheduler.rescheduleFromDatabase(context)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                appLogger.w(e) { "Unable to refresh medication alarms" }
+            }
+        }
+    }
+
+    val notificationSettings: @Composable () -> Unit = {
+        if (account != null) {
+            MedicationNotificationSettings(medications, account, onEnabled = {
+                if (account.caregiver) viewModel.syncFcmToken()
+            })
+        }
+    }
+    if (!initializing && account != null && permissionsReadyForRole == activeSessionRole &&
+        !showPermissionOnboardingDialog &&
+        (account.dependent || reminderConfiguredFor == account.key)
+    ) {
+        MedicationNotificationSettings(
+            medications, account, firstReminderOnly = true,
+            onEnabled = { if (account.caregiver) viewModel.syncFcmToken() },
+            onHandled = { reminderConfiguredFor = null }
         )
     }
 
@@ -423,6 +466,7 @@ fun MoniMedApp(
 
         ActiveSessionRole.CAREGIVER -> {
             CaregiverMainScaffold(
+                notificationSettings = notificationSettings,
                 modifier = modifier,
                 settings = caregiverSettings,
                 needsRemoteReauth = needsRemoteReauth,
@@ -437,6 +481,7 @@ fun MoniMedApp(
                 onDeletePatient = viewModel::deletePatient,
                 onResetPatientCode = viewModel::resetPatientPairingCode,
                 onSaveMedication = { id, patientId, name, dosage, schedules, currentStock, minimumStock ->
+                    val changed = medications.firstOrNull { it.id == id }?.schedules != schedules
                     viewModel.saveMedication(
                         id = id,
                         patientId = patientId,
@@ -444,7 +489,12 @@ fun MoniMedApp(
                         dosage = dosage,
                         schedules = schedules,
                         currentStock = currentStock,
-                        minimumStock = minimumStock
+                        minimumStock = minimumStock,
+                        onSaved = {
+                            if (changed && account != null && account.owns(patientId)) {
+                                reminderConfiguredFor = account.key
+                            }
+                        }
                     )
                 },
                 onDeleteMedication = viewModel::deleteMedication,
@@ -510,6 +560,7 @@ fun MoniMedApp(
                 entryProvider = entryProvider {
                     entry<PatientRoute.Home> {
                         PatientHomeScreen(
+                            notificationSettings = notificationSettings,
                             patientName = activePatientName,
                             isAutonomous = isAutonomous,
                             autonomousSosPhone = autonomousProfile.sosPhone,
@@ -619,7 +670,12 @@ fun MoniMedApp(
                                         dosage = dosage,
                                         schedules = schedules,
                                         currentStock = currentStock,
-                                        minimumStock = minimumStock
+                                        minimumStock = minimumStock,
+                                        onSaved = {
+                                            if (account != null && account.owns(pId) && existing?.schedules != schedules) {
+                                                reminderConfiguredFor = account.key
+                                            }
+                                        }
                                     )
                                     popPatientRoute()
                                 },

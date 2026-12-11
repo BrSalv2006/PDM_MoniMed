@@ -1,6 +1,7 @@
 package pt.ubi.di.pdm.monimed.ui.state
 
 import androidx.annotation.StringRes
+import java.time.LocalDate
 import pt.ubi.di.pdm.monimed.R
 
 /**
@@ -14,7 +15,8 @@ data class PatientUi(
     val address: String,
     val phone: String,
     val patientCode: String? = null,
-    val fallDetectionEnabled: Boolean = true
+    val fallDetectionEnabled: Boolean = true,
+    val caregiverId: String = ""
 )
 
 data class MedicationUi(
@@ -27,7 +29,8 @@ data class MedicationUi(
     val minimumStock: Int,
     val isActive: Boolean = true,
     val takenToday: Boolean = false,
-    val takenSlotsToday: Set<String> = emptySet()
+    val takenSlotsToday: Set<String> = emptySet(),
+    val takenSlotsByDate: Map<LocalDate, Set<String>> = emptyMap()
 ) {
     val isLowStock: Boolean
         get() = currentStock <= minimumStock

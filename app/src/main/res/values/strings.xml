@@ -391,6 +391,14 @@
     <!-- Due Window, Medication Reminders, GPS Maps & Permission Onboarding -->
     <string name="patient_no_meds_due_now_title">Sem medicação para tomar agora</string>
     <string name="patient_no_meds_due_now_body">As próximas tomas aparecem aqui 30 minutos antes da hora marcada.</string>
+    <string name="notifications_title">Notificações</string>
+    <string name="med_notification_silent">O canal de lembretes está sem som. Pode escolher um som nas definições do Android.</string>
+    <string name="med_missed_blocked">Avisos de tomas em falta bloqueados. Abrir definições</string>
+    <string name="med_notification_title">Notificações de medicação</string>
+    <string name="med_notification_reason">O MoniMed usa notificações para avisar à hora das tomas, mesmo quando a aplicação está fechada. Pode alterar esta opção nas Definições.</string>
+    <string name="med_notification_blocked">O Android está a bloquear os lembretes de medicação.</string>
+    <string name="med_notification_settings">Abrir definições de notificações</string>
+    <string name="med_notification_delay">Sem autorização para alarmes exatos, os lembretes podem chegar com atraso.</string>
     <string name="med_reminder_channel_name">Lembretes de Medicação</string>
     <string name="med_reminder_channel_description">Avisos de tomas próximas, na hora e em atraso.</string>
     <string name="med_reminder_before_30m_title">Medicação daqui a 30 minutos (%1$s)</string>
@@ -409,7 +417,7 @@
     <string name="patient_sos_sms_body_with_location">Alerta SOS MoniMed: %1$s precisa de ajuda urgente. Localização: %2$s</string>
     <string name="patient_sos_open_or_call">LIGAR SOS</string>
     <string name="permissions_onboarding_title">Ativar Permissões de Proteção</string>
-    <string name="permissions_onboarding_patient_subtitle">Para quedas, localização GPS e avisos de medicação funcionarem mesmo em segundo plano, ative:</string>
+    <string name="permissions_onboarding_patient_subtitle">Para a deteção de quedas e a localização GPS funcionarem em segundo plano, ative:</string>
     <string name="permissions_onboarding_caregiver_subtitle">Para receber alertas SOS imediatamente no ecrã bloqueado, ative:</string>
     <string name="permissions_item_fsi_title">Alertas no ecrã bloqueado</string>
     <string name="permissions_item_fsi_desc">Mostra o alerta em ecrã inteiro mesmo com o telemóvel bloqueado.</string>

@@ -15,6 +15,7 @@ import pt.ubi.di.pdm.monimed.ui.state.MedicationReminderStage
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.state.findCurrentDueMedicationSlot
 import pt.ubi.di.pdm.monimed.ui.state.isSlotWithinDueWindow
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -153,6 +154,46 @@ class MoniMedMappingTest {
             location = "Hospital"
         ).toUi(today = LocalDate.of(2026, 11, 20))
         assertFalse(expiredAppointment.isUpcoming)
+
+        // Strict date validation tests
+        assertNull(parseAppointmentDate("31/04/2026"))
+        assertNull(parseAppointmentDate("29/02/2025"))
+        assertEquals(LocalDate.of(2024, 2, 29), parseAppointmentDate("29/02/2024"))
+
+        // Appointment date & time upcoming tests (reference: today 2026-11-20 at 18:00)
+        val refTime = LocalDateTime.of(2026, 11, 20, 18, 0)
+        val pastToday = AppointmentEntity(
+            id = "appt-1",
+            patientId = patientId,
+            specialty = "Cardiology",
+            date = "20/11/2026",
+            shortDate = "20 Nov",
+            time = "09:00",
+            location = "Hospital"
+        ).toUi(refTime)
+        assertFalse(pastToday.isUpcoming)
+
+        val futureToday = AppointmentEntity(
+            id = "appt-2",
+            patientId = patientId,
+            specialty = "Cardiology",
+            date = "20/11/2026",
+            shortDate = "20 Nov",
+            time = "19:00",
+            location = "Hospital"
+        ).toUi(refTime)
+        assertTrue(futureToday.isUpcoming)
+
+        val tomorrowAppt = AppointmentEntity(
+            id = "appt-3",
+            patientId = patientId,
+            specialty = "Cardiology",
+            date = "21/11/2026",
+            shortDate = "21 Nov",
+            time = "09:00",
+            location = "Hospital"
+        ).toUi(refTime)
+        assertTrue(tomorrowAppt.isUpcoming)
 
         val bp = BloodPressureEntity(
             id = "550e8400-e29b-41d4-a716-446655440005",

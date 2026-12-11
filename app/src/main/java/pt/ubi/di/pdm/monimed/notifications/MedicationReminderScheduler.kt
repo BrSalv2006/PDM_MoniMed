@@ -9,6 +9,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.provider.Settings
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
@@ -26,27 +28,108 @@ import pt.ubi.di.pdm.monimed.MainActivity
 import pt.ubi.di.pdm.monimed.MoniMedApplication
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.data.repository.toUi
+import pt.ubi.di.pdm.monimed.data.local.UserProfileEntity
+import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 import pt.ubi.di.pdm.monimed.ui.state.MedicationReminderStage
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.state.parseScheduleSlot
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
+import pt.ubi.di.pdm.monimed.ui.state.isTakenOn
+import pt.ubi.di.pdm.monimed.ui.state.observeScheduledMedications
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 
+internal data class ReminderAccount(
+    val key: String,
+    val patients: List<PatientUi>,
+    val caregiver: Boolean = false,
+    val dependent: Boolean = false
+) {
+    fun owns(patientId: String) = patients.any { it.id == patientId }
+
+    companion object {
+        fun resolve(profile: UserProfileEntity?, patients: List<PatientUi>): ReminderAccount? {
+            return when (profile?.profileType) {
+                "CAREGIVER" -> ReminderAccount(
+                    "caregiver:${profile.id}", patients.filter { it.caregiverId == profile.id }, caregiver = true
+                )
+                "AUTONOMOUS" -> ReminderAccount(
+                    "autonomous:${profile.id}", patients.filter { it.caregiverId == profile.id }
+                )
+                else -> patients.firstOrNull()?.let {
+                    ReminderAccount("patient:${it.id}", listOf(it), dependent = true)
+                }
+            }
+        }
+    }
+}
+
 /**
- * Schedules and dispatches exact dose reminders (-30m, 0m, +30m, +1h, +1h30 to the patient)
+ * Schedules and dispatches local dose reminders (-30m, 0m, +30m, +1h, +1h30)
  * and +2h caregiver escalation alerts for untaken medication slots.
  */
 object MedicationReminderScheduler {
 
     private const val PREFS_NAME = "monimed_med_alarms"
     private const val KEY_ACTIVE_ALARMS = "active_keys"
-    private const val CHANNEL_ID_REMINDER = "monimed_med_reminders"
-    private const val HORIZON_MS = 24 * 60 * 60_000L
+    internal const val CHANNEL_ID_REMINDER = "monimed_med_reminders"
+    private const val KEY_ENABLED = "reminders_enabled"
+    internal const val KEY_OWNER = "active_owner"
+    private const val KEY_PROMPTED = "notification_prompt_shown"
+
+    private fun preferences(context: Context) =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    internal fun isEnabled(context: Context, account: ReminderAccount): Boolean {
+        val prefs = preferences(context)
+        val key = "$KEY_ENABLED:${account.key}"
+        if (!account.caregiver && prefs.contains(KEY_ENABLED)) {
+            val previous = prefs.getBoolean(KEY_ENABLED, true)
+            prefs.edit { putBoolean(key, previous).remove(KEY_ENABLED) }
+        }
+        return prefs.getBoolean(key, true)
+    }
+
+    internal fun canReceive(context: Context, account: ReminderAccount): Boolean =
+        preferences(context).getString(KEY_OWNER, null) == account.key && isEnabled(context, account)
+
+    internal fun wasPrompted(context: Context) = preferences(context).getBoolean(KEY_PROMPTED, false)
+
+    internal fun markPrompted(context: Context) {
+        preferences(context).edit { putBoolean(KEY_PROMPTED, true) }
+    }
+
+    @Synchronized
+    internal fun setEnabled(
+        context: Context,
+        enabled: Boolean,
+        medications: List<MedicationUi>,
+        account: ReminderAccount
+    ) {
+        preferences(context).edit { putBoolean("$KEY_ENABLED:${account.key}", enabled) }
+        syncAlarms(context, medications, account)
+    }
+
+    internal enum class Delivery { AVAILABLE, PERMISSION_REQUIRED, APP_BLOCKED, CHANNEL_BLOCKED }
+
+    internal fun delivery(context: Context): Delivery {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return Delivery.PERMISSION_REQUIRED
+        val manager = context.getSystemService(NotificationManager::class.java)
+            ?: return Delivery.APP_BLOCKED
+        if (!manager.areNotificationsEnabled()) return Delivery.APP_BLOCKED
+        ensureReminderChannel(context, manager)
+        val channel = manager.getNotificationChannel(CHANNEL_ID_REMINDER)
+        return if (channel == null || channel.importance == NotificationManager.IMPORTANCE_NONE) {
+            Delivery.CHANNEL_BLOCKED
+        } else Delivery.AVAILABLE
+    }
+
     private const val RECEIVER_WAKE_LOCK_TIMEOUT_MS = 12_000L
     private const val SYNC_FLUSH_WAIT_MS = 6_000L
     private val reminderLogger = Logger.withTag("MedReminder")
@@ -67,25 +150,33 @@ object MedicationReminderScheduler {
     }
 
     /** Reconciles scheduled [AlarmManager] triggers with the patient's active untaken doses. */
-    fun syncAlarms(
+    @Synchronized
+    internal fun syncAlarms(
         context: Context,
         medications: List<MedicationUi>,
-        enabled: Boolean
+        account: ReminderAccount?
     ) {
         val appContext = context.applicationContext
         val alarmManager = appContext.getSystemService(AlarmManager::class.java) ?: return
-        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = preferences(appContext)
         val previousKeys = prefs.getStringSet(KEY_ACTIVE_ALARMS, emptySet()).orEmpty()
 
-        val targets = if (enabled) {
-            buildUpcomingTargets(medications, ZonedDateTime.now())
-        } else {
-            emptyList()
+        val dueKeys = mutableSetOf<String>()
+        // The two-hour escalation is sent to the caregiver, independently of local notifications.
+        val localEnabled = account != null && isEnabled(appContext, account)
+        val stages = MedicationReminderStage.entries.filter {
+            if (it == MedicationReminderStage.MISSED_120M) account?.dependent == true else localEnabled
         }
-        val desiredKeys = targets.map { it.key }.toSet()
+        val eligible = medications.filter { account?.owns(it.patientId) == true }
+        val targets = buildUpcomingTargets(eligible, ZonedDateTime.now(), dueKeys, stages)
+        // A sibling alarm can renew the schedule while Android still has a due
+        // broadcast queued. Keep its PendingIntent without scheduling it again.
+        val sameOwner = prefs.getString(KEY_OWNER, null) == account?.key
+        val desiredKeys = targets.map { it.key }.toSet() +
+            if (sameOwner) previousKeys.intersect(dueKeys) else emptySet()
 
         previousKeys
-            .filter { it !in desiredKeys }
+            .filter { !sameOwner || it !in desiredKeys }
             .forEach { staleKey -> cancelKey(appContext, alarmManager, staleKey) }
 
         val canUseExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
@@ -95,7 +186,8 @@ object MedicationReminderScheduler {
                 doseDate = target.doseDate,
                 slot = target.slot,
                 offsetMinutes = target.stage.offsetMinutes,
-                key = target.key
+                key = target.key,
+                owner = account?.key
             )
             try {
                 if (canUseExact) {
@@ -109,28 +201,38 @@ object MedicationReminderScheduler {
             }
         }
 
-        prefs.edit { putStringSet(KEY_ACTIVE_ALARMS, desiredKeys) }
+        prefs.edit {
+            putStringSet(KEY_ACTIVE_ALARMS, desiredKeys)
+            putString(KEY_OWNER, account?.key)
+        }
+        reminderLogger.i {
+            val next = targets.filter { it.stage == MedicationReminderStage.AT_TIME }.minByOrNull { it.triggerAtMs }
+            "Scheduled=${targets.size} local=$localEnabled exact=$canUseExact next AT_TIME=${next?.key} zone=${ZonedDateTime.now().zone}"
+        }
     }
 
     internal fun buildUpcomingTargets(
         medications: List<MedicationUi>,
-        now: ZonedDateTime
+        now: ZonedDateTime,
+        dueKeys: MutableSet<String>? = null,
+        stages: List<MedicationReminderStage> = MedicationReminderStage.entries
     ): List<AlarmTarget> {
         val nowMs = now.toInstant().toEpochMilli()
-        val horizonMs = nowMs + HORIZON_MS
         val zone = now.zone
         val today = now.toLocalDate()
         val tomorrow = today.plusDays(1)
         val activeMeds = medications.filter { it.isActive }
         val result = mutableListOf<AlarmTarget>()
 
-        for (targetDate in listOf(today, tomorrow)) {
+        for (targetDate in listOf(today.minusDays(1), today, tomorrow, tomorrow.plusDays(1))) {
+            // An early confirmation can leave tomorrow with no alarm to renew the schedule.
+            if (targetDate > tomorrow && result.isNotEmpty()) break
             val dateStr = targetDate.toString()
             val pendingSlots = activeMeds
                 .asSequence()
                 .flatMap { med ->
                     med.schedules.asSequence().filter { slot ->
-                        targetDate != today || slot !in med.takenSlotsToday
+                        !med.isTakenOn(targetDate, slot, today)
                     }
                 }
                 .distinct()
@@ -139,10 +241,13 @@ object MedicationReminderScheduler {
             for (slot in pendingSlots) {
                 val parsedTime = parseScheduleSlot(slot) ?: continue
                 val baseZoned = ZonedDateTime.of(targetDate, parsedTime, zone)
-                for (stage in MedicationReminderStage.entries) {
+                for (stage in stages) {
                     val triggerMs = baseZoned.plusMinutes(stage.offsetMinutes).toInstant().toEpochMilli()
-                    if (triggerMs in (nowMs + 1_000L)..horizonMs) {
-                        result += AlarmTarget(dateStr, slot, stage, triggerMs)
+                    val target = AlarmTarget(dateStr, slot, stage, triggerMs)
+                    if (triggerMs > nowMs) {
+                        result += target
+                    } else {
+                        dueKeys?.add(target.key)
                     }
                 }
             }
@@ -164,10 +269,12 @@ object MedicationReminderScheduler {
         doseDate: String,
         slot: String,
         offsetMinutes: Long,
-        key: String
+        key: String,
+        owner: String? = null
     ): PendingIntent {
         val intent = Intent(context, MedicationReminderReceiver::class.java).apply {
             action = ACTION_MED_REMINDER
+            putExtra(KEY_OWNER, owner)
             putExtra(EXTRA_DOSE_DATE, doseDate)
             putExtra(EXTRA_SLOT, slot)
             putExtra(EXTRA_STAGE_OFFSET, offsetMinutes)
@@ -184,27 +291,35 @@ object MedicationReminderScheduler {
         context: Context,
         doseDate: String,
         slot: String,
-        stage: MedicationReminderStage
+        stage: MedicationReminderStage,
+        owner: String?
     ) {
         val app = context.applicationContext as? MoniMedApplication ?: return
         val repo = app.repository
         repo.ensureDatabaseReady()
 
         val profile = repo.observeCurrentProfile().first()
-        if (profile?.profileType == "CAREGIVER") return
-        val patient = repo.observePatients().first().firstOrNull() ?: return
+        val account = ReminderAccount.resolve(profile, repo.observePatients().first()) ?: return
+        if (account.key != owner || preferences(context).getString(KEY_OWNER, null) != owner) {
+            reminderLogger.i { "Skipped reminder for a different account" }
+            return
+        }
 
         val dosesForDate = repo.observeDosesByDate(doseDate).first()
         val untakenMeds = repo.observeMedications().first()
-            .filter { it.isActive && slot in it.schedules }
+            .filter { it.isActive && slot in it.schedules && account.owns(it.patientId) }
             .map { it.toUi(dosesForDate) }
             .filter { slot !in it.takenSlotsToday }
 
-        if (untakenMeds.isEmpty()) return
+        if (untakenMeds.isEmpty()) {
+            reminderLogger.i { "No pending medication for $doseDate $slot" }
+            return
+        }
 
-        val medSummary = untakenMeds.joinToString(", ") { "${it.name} (${it.dosage})" }
         if (stage == MedicationReminderStage.MISSED_120M) {
-            if (profile?.profileType == "AUTONOMOUS") return
+            if (!account.dependent) return
+            val patient = account.patients.single()
+            val medSummary = untakenMeds.joinToString(", ") { "${it.name} (${it.dosage})" }
             val alertId = UUID.nameUUIDFromBytes("missed|${patient.id}|$doseDate|$slot".toByteArray()).toString()
             repo.startSyncIfConfigured()
             repo.sendMissedDoseAlert(
@@ -221,16 +336,13 @@ object MedicationReminderScheduler {
             return
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
+        val status = delivery(context)
+        if (status != Delivery.AVAILABLE) {
+            reminderLogger.w { "Notification blocked: $status" }
             return
         }
 
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        ensureReminderChannel(context, manager)
-
         val titleRes = when (stage) {
             MedicationReminderStage.BEFORE_30M -> R.string.med_reminder_before_30m_title
             MedicationReminderStage.AT_TIME -> R.string.med_reminder_at_time_title
@@ -249,20 +361,30 @@ object MedicationReminderScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val bodyText = context.getString(R.string.med_reminder_body, medSummary)
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID_REMINDER)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID_REMINDER)
             .setSmallIcon(R.drawable.ic_sos_notification)
             .setColor(ContextCompat.getColor(context, R.color.sos_red))
-            .setContentTitle(context.getString(titleRes, slot))
-            .setContentText(bodyText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(openAppIntent)
-            .build()
 
-        manager.notify("$doseDate|$slot".hashCode(), notification)
+        for (med in untakenMeds) {
+            if (!canReceive(context, account)) return
+            val title = context.getString(titleRes, slot)
+            val patientName = account.patients.first { it.id == med.patientId }.name
+            builder.setContentTitle(if (account.caregiver) "$patientName · $title" else title)
+            val body = context.getString(R.string.med_reminder_body, "${med.name} (${med.dosage})")
+            val notification = builder.setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .build()
+            manager.notify("$doseDate|$slot|${med.id}", 0, notification)
+        }
+        reminderLogger.i {
+            val channel = manager.getNotificationChannel(CHANNEL_ID_REMINDER)
+            "Posted=${untakenMeds.size} $doseDate $slot $stage " +
+                "importance=${channel?.importance} sound=${channel?.sound != null}"
+        }
     }
 
     private fun ensureReminderChannel(context: Context, manager: NotificationManager) {
@@ -273,6 +395,10 @@ object MedicationReminderScheduler {
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = context.getString(R.string.med_reminder_channel_description)
+            setSound(
+                Settings.System.DEFAULT_NOTIFICATION_URI,
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT).build()
+            )
             enableVibration(true)
         }
         manager.createNotificationChannel(channel)
@@ -284,16 +410,9 @@ object MedicationReminderScheduler {
         repo.ensureDatabaseReady()
         val profile = repo.observeCurrentProfile().first()
         val patients = repo.observePatients().first()
-        val isPatientRole = (profile?.profileType == "AUTONOMOUS" ||
-            (profile == null && patients.isNotEmpty()))
-        if (!isPatientRole) {
-            syncAlarms(context, emptyList(), enabled = false)
-            return
-        }
-        val todayStr = LocalDate.now().toString()
-        val doses = repo.observeDosesByDate(todayStr).first()
-        val medsUi = repo.observeMedications().first().map { it.toUi(doses) }
-        syncAlarms(context, medsUi, enabled = true)
+        val account = ReminderAccount.resolve(profile, patients)
+        val meds = if (account == null) emptyList() else repo.observeScheduledMedications(LocalDate.now()).first()
+        syncAlarms(context, meds, account)
     }
 
     internal fun acquireShortWakeLock(context: Context, tag: String): PowerManager.WakeLock? {
@@ -328,11 +447,21 @@ class MedicationReminderReceiver : BroadcastReceiver() {
         val wakeLock = MedicationReminderScheduler.acquireShortWakeLock(context, "MoniMed::MedReminder")
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                MedicationReminderScheduler.handleAlarmTrigger(context, doseDate, slot, stage)
+                try {
+                    Logger.withTag("MedReminder").i { "Received $doseDate $slot $stage" }
+                    MedicationReminderScheduler.handleAlarmTrigger(
+                        context, doseDate, slot, stage, intent.getStringExtra(MedicationReminderScheduler.KEY_OWNER)
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.withTag("MedReminder").w(e) { "Failed to handle medication reminder alarm" }
+                }
+                MedicationReminderScheduler.rescheduleFromDatabase(context)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Logger.withTag("MedReminder").w(e) { "Failed to handle medication reminder alarm" }
+                Logger.withTag("MedReminder").w(e) { "Failed to renew medication alarms" }
             } finally {
                 MedicationReminderScheduler.releaseShortWakeLock(wakeLock)
                 pendingResult.finish()
