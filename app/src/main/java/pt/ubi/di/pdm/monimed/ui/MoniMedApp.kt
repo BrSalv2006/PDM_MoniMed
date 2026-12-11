@@ -403,6 +403,8 @@ fun MoniMedApp(
                         OtpVerificationScreen(
                             phoneE164 = phoneE164,
                             isLoading = authState.isLoading,
+                            isVerifyingOtp = authState.isVerifyingOtp,
+                            isResendingOtp = authState.isResendingOtp,
                             errorMessage = errorMessageText,
                             infoMessage = infoMessageText,
                             onVerifyOtp = viewModel::verifyOtpCode,

@@ -142,6 +142,8 @@ data class PendingOtpChallenge(
 
 data class AuthUiState(
     val isLoading: Boolean = false,
+    val isVerifyingOtp: Boolean = false,
+    val isResendingOtp: Boolean = false,
     val errorMessage: UiText? = null,
     val infoMessage: UiText? = null,
     val pendingOtp: PendingOtpChallenge? = null

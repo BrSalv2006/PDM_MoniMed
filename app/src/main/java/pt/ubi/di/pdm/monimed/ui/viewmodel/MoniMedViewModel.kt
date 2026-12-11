@@ -384,6 +384,7 @@ class MoniMedViewModel(
             try {
                 activeSignOutJob?.join()
                 _authState.value = _authState.value.copy(
+                    isVerifyingOtp = true,
                     isLoading = true,
                     errorMessage = null,
                     infoMessage = null
@@ -405,6 +406,7 @@ class MoniMedViewModel(
                 }.onFailure { error ->
                     val errorText = mapAuthFailureToUiText(error, R.string.auth_error_invalid_otp_or_network)
                     _authState.value = _authState.value.copy(
+                        isVerifyingOtp = false,
                         isLoading = false,
                         errorMessage = errorText,
                         pendingOtp = if (error is AccountRoleMismatchException) null else challenge
@@ -423,17 +425,17 @@ class MoniMedViewModel(
             isAuthTransitionInProgress.value = true
             try {
                 activeSignOutJob?.join()
-                _authState.value = _authState.value.copy(isLoading = true, errorMessage = null, infoMessage = null)
+                _authState.value = _authState.value.copy(isResendingOtp = true, errorMessage = null, infoMessage = null)
                 suspendRunCatching {
                     repository.resendPhoneOtp(challenge.phoneE164)
                 }.onSuccess {
                     _authState.value = _authState.value.copy(
-                        isLoading = false,
+                        isResendingOtp = false,
                         infoMessage = UiText.StringResource(R.string.auth_info_otp_resent)
                     )
                 }.onFailure { error ->
                     _authState.value = _authState.value.copy(
-                        isLoading = false,
+                        isResendingOtp = false,
                         errorMessage = mapAuthFailureToUiText(error, R.string.auth_error_otp_send_generic)
                     )
                 }

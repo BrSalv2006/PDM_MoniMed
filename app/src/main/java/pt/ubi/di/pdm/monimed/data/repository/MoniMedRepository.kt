@@ -612,7 +612,7 @@ class MoniMedRepository(
                     shortDate = shortDate,
                     time = time,
                     location = location,
-                    notes = notes ?: existing.notes
+                    notes = notes
                 )
             )
             return

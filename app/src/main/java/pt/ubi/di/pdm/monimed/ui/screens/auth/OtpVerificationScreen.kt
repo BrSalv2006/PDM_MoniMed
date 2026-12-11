@@ -67,6 +67,8 @@ fun OtpVerificationScreen(
     onChangePhone: () -> Unit,
     modifier: Modifier = Modifier,
     isLoading: Boolean = false,
+    isVerifyingOtp: Boolean = false,
+    isResendingOtp: Boolean = false,
     errorMessage: String? = null,
     infoMessage: String? = null
 ) {
@@ -74,7 +76,8 @@ fun OtpVerificationScreen(
     val autofillManager = LocalAutofillManager.current
 
     val otpText = otpState.text.toString()
-    val canSubmit = otpText.length == 6 && !isLoading
+    val isAnyInProgress = isVerifyingOtp || isResendingOtp || isLoading
+    val canSubmit = otpText.length == 6 && !isAnyInProgress
 
     fun submit() {
         if (!canSubmit) return
@@ -91,7 +94,7 @@ fun OtpVerificationScreen(
                 windowInsets = moniMedTopBarInsets,
                 title = { Text(stringResource(R.string.otp_screen_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onChangePhone) {
+                    IconButton(onClick = onChangePhone, enabled = !isAnyInProgress) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.action_back)
@@ -193,7 +196,7 @@ fun OtpVerificationScreen(
                     .fillMaxWidth()
                     .height(54.dp)
             ) {
-                if (isLoading) {
+                if (isVerifyingOtp) {
                     CircularProgressIndicator(
                         color = MaterialTheme.colorScheme.onPrimary,
                         strokeWidth = 2.5.dp,
@@ -212,22 +215,30 @@ fun OtpVerificationScreen(
 
             OutlinedButton(
                 onClick = onResendOtp,
-                enabled = !isLoading,
+                enabled = !isAnyInProgress,
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.otp_resend_button),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                if (isResendingOtp) {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(22.dp)
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.otp_resend_button),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            TextButton(onClick = onChangePhone, enabled = !isLoading) {
+            TextButton(onClick = onChangePhone, enabled = !isAnyInProgress) {
                 Text(
                     text = stringResource(R.string.otp_change_phone_button),
                     style = MaterialTheme.typography.bodyMedium

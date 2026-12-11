@@ -206,6 +206,8 @@
     <string name="med_detail_status_today">Estado hoje</string>
     <string name="med_detail_taken">Tomado hoje</string>
     <string name="med_detail_pending">Por tomar</string>
+    <string name="medication_delete_dialog_title">Eliminar medicamento?</string>
+    <string name="medication_delete_dialog_body">Tem a certeza que pretende eliminar o medicamento %1$s?</string>
 
     <string name="edit_med_title_edit">Editar Medicamento</string>
     <string name="edit_med_title_new">Novo Medicamento</string>
@@ -241,6 +243,7 @@
     <string name="appointment_form_notes_label">Notas (opcional)</string>
     <string name="appointment_form_notes_placeholder">Ex: Levar análises em jejum</string>
     <string name="appointment_form_schedule_button">Agendar Consulta</string>
+    <string name="appointment_delete_dialog_title">Eliminar consulta?</string>
 
     <string name="bp_screen_title">Tensão Arterial</string>
     <plurals name="bp_subtitle_count">
