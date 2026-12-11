@@ -204,6 +204,43 @@ class MoniMedAuthAndViewModelTest {
     }
 
     @Test
+    fun `saveAppointment updates patientId when changing patient from A to B`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend()
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+
+        repo.saveAppointment(
+            id = null,
+            patientId = "patient-a",
+            specialty = "Cardiology",
+            date = "10/12/2026",
+            time = "10:00",
+            location = "Hospital",
+            notes = "Checkup"
+        )
+
+        val initialAppointments = fakeDb.appointments.observeAll().first()
+        val appointmentId = initialAppointments.single().id
+        assertEquals("patient-a", initialAppointments.single().patientId)
+
+        // Change patient from A to B using the generated appointmentId
+        repo.saveAppointment(
+            id = appointmentId,
+            patientId = "patient-b",
+            specialty = "Cardiology",
+            date = "10/12/2026",
+            time = "10:00",
+            location = "Hospital",
+            notes = "Checkup"
+        )
+
+        val updatedAppointments = fakeDb.appointments.observeAll().first()
+        val updatedAppointment = updatedAppointments.single()
+        assertEquals(appointmentId, updatedAppointment.id)
+        assertEquals("patient-b", updatedAppointment.patientId)
+    }
+
+    @Test
     fun `crud error classifier never discards offline network exceptions and only flags fatal SQLSTATEs`() = runTest(testDispatcher) {
         val response = stubHttpResponse()
         fun restError(code: String?) = PostgrestRestException(

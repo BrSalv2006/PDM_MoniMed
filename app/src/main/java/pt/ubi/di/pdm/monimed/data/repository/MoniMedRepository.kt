@@ -606,6 +606,7 @@ class MoniMedRepository(
         if (existing != null) {
             localStore.appointment.upsert(
                 existing.copy(
+                    patientId = patientId.ifBlank { existing.patientId },
                     specialty = specialty,
                     date = date,
                     shortDate = shortDate,
