@@ -113,9 +113,10 @@ class EncryptedSessionManager(
             .edit()
             .clear()
             .commit()
-        runCatching {
+        try {
             val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             keyStore.deleteEntry(MASTER_KEY_ALIAS)
+        } catch (_: Exception) {
         }
         File(appContext.filesDir, "datastore/$SESSION_FILE_NAME").delete()
     }
