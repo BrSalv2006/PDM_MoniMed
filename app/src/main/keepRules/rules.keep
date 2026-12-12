@@ -1,13 +1,10 @@
 # Project-specific R8 rules (merged by AGP from src/main/keepRules).
-# Release builds run full R8 optimization; these rules safeguard
-# serialization and PowerSync/KSP reflection entry points across builds.
+# Keep serialization metadata/companions strictly for @Serializable MoniMed types.
 
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
--keep,includedescriptorclasses class pt.ubi.di.pdm.monimed.data.**$$serializer { *; }
--keepclassmembers class pt.ubi.di.pdm.monimed.data.** {
-    *** Companion;
+-if @kotlinx.serialization.Serializable class pt.ubi.di.pdm.monimed.**
+-keepclassmembers class <1> {
+    static <1>$Companion Companion;
 }
--keepclassmembers class pt.ubi.di.pdm.monimed.ui.** {
-    *** Companion;
-}
--keep class com.powersync.** { *; }
+-if @kotlinx.serialization.Serializable class pt.ubi.di.pdm.monimed.**
+-keep,includedescriptorclasses class <1>$$serializer { *; }

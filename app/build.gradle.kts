@@ -65,6 +65,7 @@ ksp {
 dependencies {
     // AndroidX & Lifecycle
     implementation(libs.bundles.androidx.core)
+    implementation(libs.androidx.work.runtime)
 
     // Compose UI, Material 3 & Navigation 3
     implementation(platform(libs.androidx.compose.bom))

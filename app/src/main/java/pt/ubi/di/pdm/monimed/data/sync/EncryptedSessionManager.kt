@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -44,7 +45,7 @@ internal object StoredAuthSessionSerializer : Serializer<StoredAuthSession> {
     override val defaultValue: StoredAuthSession = StoredAuthSession()
 
     override suspend fun readFrom(input: InputStream): StoredAuthSession {
-        val raw = input.readBytes().decodeToString()
+        val raw = withContext(Dispatchers.IO) { input.readBytes().decodeToString() }
         if (raw.isBlank()) return defaultValue
         return try {
             json.decodeFromString<StoredAuthSession>(raw)
@@ -54,7 +55,8 @@ internal object StoredAuthSessionSerializer : Serializer<StoredAuthSession> {
     }
 
     override suspend fun writeTo(t: StoredAuthSession, output: OutputStream) {
-        output.write(json.encodeToString(t).encodeToByteArray())
+        val payload = json.encodeToString(t).encodeToByteArray()
+        withContext(Dispatchers.IO) { output.write(payload) }
     }
 }
 

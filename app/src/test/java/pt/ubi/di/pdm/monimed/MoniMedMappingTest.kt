@@ -137,7 +137,7 @@ class MoniMedMappingTest {
             time = "10:30",
             location = "CHUCB",
             notes = "Levar análises"
-        ).toUi(today = LocalDate.of(2026, 11, 20))
+        ).toUi(LocalDate.of(2026, 11, 20).atStartOfDay())
         assertEquals("24 Nov", appointment.shortDate)
         assertEquals("Levar análises", appointment.notes)
         assertEquals("2026-11-24", parseDateSortKey(appointment.date))
@@ -152,7 +152,7 @@ class MoniMedMappingTest {
             shortDate = "10 Nov",
             time = "09:00",
             location = "Hospital"
-        ).toUi(today = LocalDate.of(2026, 11, 20))
+        ).toUi(LocalDate.of(2026, 11, 20).atStartOfDay())
         assertFalse(expiredAppointment.isUpcoming)
 
         // Strict date validation tests

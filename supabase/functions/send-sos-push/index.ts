@@ -162,7 +162,7 @@ Deno.serve(async (req: Request) => {
           fid: caregiver.fcm_token,
           android: {
             priority: 'HIGH',
-            ttl: '60s',
+            ttl: '1800s',
           },
           data: {
             type: verifiedAlert.type,

@@ -317,10 +317,12 @@ class FallDetectionService : Service(), SensorEventListener {
                 }
             manager?.notify(NOTIFICATION_ID_FALL_ALERT, alertNotification)
 
-            try {
-                startActivity(fallActivityIntent)
-            } catch (e: Exception) {
-                Log.d(TAG, "Direct FallAlertActivity launch deferred to FullScreenIntent", e)
+            if (android.provider.Settings.canDrawOverlays(this)) {
+                try {
+                    startActivity(fallActivityIntent)
+                } catch (e: Exception) {
+                    Log.d(TAG, "Direct FallAlertActivity launch deferred to FullScreenIntent", e)
+                }
             }
 
             val locationDeferred = serviceScope.async {
@@ -424,6 +426,10 @@ class FallDetectionService : Service(), SensorEventListener {
                     repo.startSyncIfConfigured(forceReconnect = true)
                 }
                 delay(250L)
+            }
+
+            if (repo.hasPendingUploads()) {
+                SosAlertSyncWorker.enqueue(this)
             }
 
             if (android.provider.Settings.canDrawOverlays(this)) {

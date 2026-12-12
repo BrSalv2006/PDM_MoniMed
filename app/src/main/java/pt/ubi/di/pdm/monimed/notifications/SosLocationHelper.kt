@@ -1,18 +1,17 @@
 package pt.ubi.di.pdm.monimed.notifications
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
-import androidx.core.content.PermissionChecker
 import androidx.core.location.LocationManagerCompat
 import androidx.core.net.toUri
 import co.touchlab.kermit.Logger
@@ -31,10 +30,10 @@ private const val RECENT_LOCATION_MAX_AGE_MS = 120_000L
 
 /** Checks whether the app holds either fine or coarse location permission right now. */
 fun hasLocationPermission(context: Context): Boolean =
-    PermissionChecker.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
-        PermissionChecker.PERMISSION_GRANTED ||
-        PermissionChecker.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
-        PermissionChecker.PERMISSION_GRANTED
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
 
 /** Returns `true` if device location services are enabled and permission is granted. */
 fun canUseBackgroundLocationFgs(context: Context): Boolean {
@@ -47,16 +46,19 @@ fun canUseBackgroundLocationFgs(context: Context): Boolean {
  * Captures the patient's current coordinates without blocking SOS dispatch beyond [timeoutMs].
  * Prefers a recent cached fix (< 2 minutes old) before requesting a fresh provider fix.
  */
-@SuppressLint("MissingPermission")
 suspend fun getCurrentCoordinatesOrNull(
     context: Context,
     timeoutMs: Long = 2_500L
 ): GeoCoordinates? {
-    if (!hasLocationPermission(context)) return null
+    val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+    val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+    if (!hasFine && !hasCoarse) return null
     val manager = context.getSystemService(LocationManager::class.java) ?: return null
     if (!LocationManagerCompat.isLocationEnabled(manager)) return null
 
-    val bestRecent = pickBestRecentLocation(manager)
+    val bestRecent = pickBestRecentLocation(context, manager)
     if (bestRecent != null && System.currentTimeMillis() - bestRecent.time <= RECENT_LOCATION_MAX_AGE_MS) {
         return GeoCoordinates(bestRecent.latitude, bestRecent.longitude)
     }
@@ -93,14 +95,23 @@ suspend fun getCurrentCoordinatesOrNull(
     return GeoCoordinates(chosen.latitude, chosen.longitude)
 }
 
-@SuppressLint("MissingPermission")
-private fun pickBestRecentLocation(manager: LocationManager): Location? {
+private fun pickBestRecentLocation(context: Context, manager: LocationManager): Location? {
+    val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+    val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+    if (!hasFine && !hasCoarse) return null
+
     val candidates = buildList {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
         add(LocationManager.GPS_PROVIDER)
         add(LocationManager.NETWORK_PROVIDER)
     }.mapNotNull { provider ->
-        runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+        try {
+            manager.getLastKnownLocation(provider)
+        } catch (_: SecurityException) {
+            null
+        }
     }
     return candidates.maxByOrNull { it.time }
 }

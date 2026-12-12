@@ -1,17 +1,23 @@
 package pt.ubi.di.pdm.monimed.ui.components
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.AlertDialog
@@ -29,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.notifications.hasLocationPermission
@@ -39,12 +46,23 @@ data class SpecialPermissionsState(
     val showFullScreenIntent: Boolean,
     val fullScreenIntentGranted: Boolean,
     val showOverlay: Boolean,
-    val overlayGranted: Boolean
+    val overlayGranted: Boolean,
+    val showBatteryOptimization: Boolean,
+    val batteryOptimizationGranted: Boolean,
+    val showExactAlarm: Boolean,
+    val exactAlarmGranted: Boolean
 ) {
     val hasPending: Boolean
         get() = (showFullScreenIntent && !fullScreenIntentGranted) ||
-            (showOverlay && !overlayGranted)
+            (showOverlay && !overlayGranted) ||
+            (showBatteryOptimization && !batteryOptimizationGranted) ||
+            (showExactAlarm && !exactAlarmGranted)
 }
+
+internal fun isIgnoringBatteryOptimizations(context: Context): Boolean =
+    context.getSystemService(PowerManager::class.java)
+        ?.isIgnoringBatteryOptimizations(context.packageName)
+        ?: true
 
 internal fun readSpecialPermissionsState(
     context: Context,
@@ -63,13 +81,26 @@ internal fun readSpecialPermissionsState(
         (nm?.canUseFullScreenIntent() ?: true)
 
     val overlayGranted = Settings.canDrawOverlays(context)
+    val batteryGranted = isIgnoringBatteryOptimizations(context)
+
+    val am = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        context.getSystemService(AlarmManager::class.java)
+    } else {
+        null
+    }
+    val exactAlarmGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        (am?.canScheduleExactAlarms() ?: true)
 
     return SpecialPermissionsState(
         showFullScreenIntent = (isPatient || isCaregiver) &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
         fullScreenIntentGranted = fsiGranted,
-        showOverlay = isPatient,
-        overlayGranted = overlayGranted
+        showOverlay = isPatient || isCaregiver,
+        overlayGranted = overlayGranted,
+        showBatteryOptimization = isPatient || isCaregiver,
+        batteryOptimizationGranted = batteryGranted,
+        showExactAlarm = isPatient && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+        exactAlarmGranted = exactAlarmGranted
     )
 }
 
@@ -78,24 +109,56 @@ internal fun collectMissingRuntimePermissions(
     role: ActiveSessionRole
 ): List<String> {
     if (role == ActiveSessionRole.DISCONNECTED) return emptyList()
-    val missing = mutableListOf<String>()
+    val notificationsPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.POST_NOTIFICATIONS
+    } else {
+        null
+    }
+    val notificationsGranted = notificationsPermission == null ||
+        ContextCompat.checkSelfPermission(context, notificationsPermission) ==
+        PackageManager.PERMISSION_GRANTED
     val isPatient = role == ActiveSessionRole.DEPENDENT_PATIENT ||
         role == ActiveSessionRole.AUTONOMOUS_PATIENT
-    if (isPatient && !hasLocationPermission(context)) {
-        missing += Manifest.permission.ACCESS_FINE_LOCATION
-        missing += Manifest.permission.ACCESS_COARSE_LOCATION
+    return requiredRuntimePermissions(
+        notificationsPermission = notificationsPermission,
+        notificationsGranted = notificationsGranted,
+        isPatient = isPatient,
+        locationGranted = hasLocationPermission(context)
+    )
+}
+
+internal fun requiredRuntimePermissions(
+    notificationsPermission: String?,
+    notificationsGranted: Boolean,
+    isPatient: Boolean,
+    locationGranted: Boolean
+): List<String> = buildList {
+    if (notificationsPermission != null && !notificationsGranted) {
+        add(notificationsPermission)
     }
-    return missing
+    if (isPatient && !locationGranted) {
+        add(Manifest.permission.ACCESS_FINE_LOCATION)
+        add(Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
 }
 
 internal fun openOverlayPermissionSettings(context: Context) {
-    val intent = Intent(
-        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+    openSpecialPermissionSettings(context, Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+}
+
+@SuppressLint("BatteryLife")
+internal fun openBatteryOptimizationSettings(context: Context) {
+    val requestIntent = Intent(
+        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
         "package:${context.packageName}".toUri()
     )
     try {
-        context.startActivity(intent)
+        context.startActivity(requestIntent)
     } catch (_: ActivityNotFoundException) {
+        try {
+            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+        }
     }
 }
 
@@ -130,7 +193,10 @@ fun PermissionOnboardingDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = stringResource(
                         if (isPatient) {
@@ -160,9 +226,38 @@ fun PermissionOnboardingDialog(
                 if (state.showOverlay) {
                     PermissionOnboardingRow(
                         title = stringResource(R.string.permissions_item_overlay_title),
-                        description = stringResource(R.string.permissions_item_overlay_desc),
+                        description = stringResource(
+                            if (isPatient) {
+                                R.string.permissions_item_overlay_desc
+                            } else {
+                                R.string.permissions_item_overlay_caregiver_desc
+                            }
+                        ),
                         granted = state.overlayGranted,
                         onEnableClick = { openOverlayPermissionSettings(context) }
+                    )
+                }
+
+                if (state.showBatteryOptimization) {
+                    PermissionOnboardingRow(
+                        title = stringResource(R.string.permissions_item_battery_title),
+                        description = stringResource(R.string.permissions_item_battery_desc),
+                        granted = state.batteryOptimizationGranted,
+                        onEnableClick = { openBatteryOptimizationSettings(context) }
+                    )
+                }
+
+                if (state.showExactAlarm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    PermissionOnboardingRow(
+                        title = stringResource(R.string.permissions_item_exact_alarm_title),
+                        description = stringResource(R.string.permissions_item_exact_alarm_desc),
+                        granted = state.exactAlarmGranted,
+                        onEnableClick = {
+                            openSpecialPermissionSettings(
+                                context,
+                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
+                            )
+                        }
                     )
                 }
             }

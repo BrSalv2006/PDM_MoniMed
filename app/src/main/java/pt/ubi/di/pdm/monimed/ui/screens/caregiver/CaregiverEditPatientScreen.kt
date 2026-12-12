@@ -66,7 +66,9 @@ fun CaregiverEditPatientScreen(
 
     key(existingPatient?.id) {
         val nameState = rememberTextFieldState(existingPatient?.name.orEmpty())
-        val ageState = rememberTextFieldState(existingPatient?.age?.toString().orEmpty())
+        val ageState = rememberTextFieldState(
+            existingPatient?.age?.takeIf { it > 0 }?.toString().orEmpty()
+        )
         val addressState = rememberTextFieldState(existingPatient?.address.orEmpty())
         val phoneState = rememberTextFieldState(existingPatient?.phone.orEmpty())
 
@@ -83,10 +85,11 @@ fun CaregiverEditPatientScreen(
             isPhoneValid
 
         fun submit() {
+            val resolvedAge = age ?: return
             if (!canSave) return
             onSave(
                 nameState.text.toString().trim(),
-                age!!,
+                resolvedAge,
                 addressState.text.toString().trim(),
                 phoneState.text.toString().trim()
             )

@@ -5,19 +5,15 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import pt.ubi.di.pdm.monimed.MainActivity
@@ -30,23 +26,21 @@ import pt.ubi.di.pdm.monimed.R
  * (`firebase_messaging_installation_id_enabled=true` + [onRegistered]) rather than deprecated `onNewToken()`.
  */
 @SuppressLint("MissingFirebaseInstanceTokenRefresh")
-class MoniMedMessagingService @JvmOverloads constructor(
-    ioDispatcher: CoroutineDispatcher = Dispatchers.IO
-) : FirebaseMessagingService() {
-
-    private val serviceScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+class MoniMedMessagingService : FirebaseMessagingService() {
 
     override fun onRegistered(installationId: String) {
         super.onRegistered(installationId)
-        serviceScope.launch {
-            try {
-                val repo = (applicationContext as MoniMedApplication).repository
-                repo.syncFcmTokenIfCaregiver(installationId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to sync caregiver FCM installation ID", e)
+        try {
+            runBlocking {
+                withTimeoutOrNull(REGISTRATION_SYNC_TIMEOUT_MS) {
+                    val repo = (applicationContext as MoniMedApplication).repository
+                    repo.syncFcmTokenIfCaregiver(installationId)
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to sync caregiver FCM installation ID", e)
         }
     }
 
@@ -91,8 +85,7 @@ class MoniMedMessagingService @JvmOverloads constructor(
                     val account = ReminderAccount.resolve(
                         repo.observeCurrentProfile().first(), repo.observePatients().first()
                     )
-                    account != null && account.caregiver && account.owns(patientId) &&
-                        MedicationReminderScheduler.canReceive(app, account)
+                    shouldAcceptMissedDoseAlert(account, patientId)
                 } == true
             }
         } catch (e: Exception) {
@@ -160,7 +153,29 @@ class MoniMedMessagingService @JvmOverloads constructor(
                 flags = flags or Notification.FLAG_INSISTENT
             }
 
-        manager.notify(notificationId, notification)
+        val wakeLock = getSystemService(PowerManager::class.java)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MoniMed::SosPushWake")
+            ?.apply {
+                setReferenceCounted(false)
+                acquire(SOS_PUSH_WAKELOCK_TIMEOUT_MS)
+            }
+        try {
+            manager.notify(notificationId, notification)
+            if (Settings.canDrawOverlays(this)) {
+                try {
+                    startActivity(fullScreenIntent)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Direct SosAlertActivity overlay launch failed; relying on notification", e)
+                }
+            }
+        } finally {
+            if (wakeLock?.isHeld == true) {
+                try {
+                    wakeLock.release()
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     private fun handleAlertPush(
@@ -224,14 +239,14 @@ class MoniMedMessagingService @JvmOverloads constructor(
         manager.notify(notificationId, builder.build())
     }
 
-    override fun onDestroy() {
-        serviceScope.cancel()
-        super.onDestroy()
-    }
-
     companion object {
         private const val TAG = "MoniMedMessaging"
+        private const val REGISTRATION_SYNC_TIMEOUT_MS = 8_000L
+        private const val SOS_PUSH_WAKELOCK_TIMEOUT_MS = 10_000L
         const val CHANNEL_ID_SOS = "monimed_sos"
         const val CHANNEL_ID_MISSED_DOSE = "monimed_missed_dose"
     }
 }
+
+internal fun shouldAcceptMissedDoseAlert(account: ReminderAccount?, patientId: String?): Boolean =
+    patientId != null && account != null && account.caregiver && account.owns(patientId)

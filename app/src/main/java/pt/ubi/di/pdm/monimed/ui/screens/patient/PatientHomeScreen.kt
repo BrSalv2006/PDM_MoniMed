@@ -78,8 +78,10 @@ import pt.ubi.di.pdm.monimed.ui.components.FullScreenIntentWarningCard
 import pt.ubi.di.pdm.monimed.ui.components.SignOutConfirmDialog
 import pt.ubi.di.pdm.monimed.ui.components.SosEmergencyBottomBar
 import pt.ubi.di.pdm.monimed.ui.components.digitsOnlyTransformation
+import pt.ubi.di.pdm.monimed.ui.components.isIgnoringBatteryOptimizations
 import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
+import pt.ubi.di.pdm.monimed.ui.components.openBatteryOptimizationSettings
 import pt.ubi.di.pdm.monimed.ui.components.openOverlayPermissionSettings
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.AppointmentUi
@@ -140,6 +142,9 @@ fun PatientHomeScreen(
     var needsOverlayPermission by remember(fallDetectionEnabled) {
         mutableStateOf(fallDetectionEnabled && !Settings.canDrawOverlays(context))
     }
+    var needsBatteryExemption by remember {
+        mutableStateOf(!isIgnoringBatteryOptimizations(context))
+    }
     var currentTime by remember { mutableStateOf(LocalDateTime.now()) }
 
     LaunchedEffect(Unit) {
@@ -158,6 +163,7 @@ fun PatientHomeScreen(
             needsFullScreenIntentPermission = false
         }
         needsOverlayPermission = fallDetectionEnabled && !Settings.canDrawOverlays(context)
+        needsBatteryExemption = !isIgnoringBatteryOptimizations(context)
     }
     val activeMedications = remember(medications) { medications.filter { it.isActive } }
     val dueSlot = remember(activeMedications, currentTime, currentTimeOverride) {
@@ -194,7 +200,7 @@ fun PatientHomeScreen(
         }
         fun saveSosAndClose() {
             val cleaned = editedSosPhoneState.text.toString().trim()
-            if (cleaned.isNotBlank()) {
+            if (cleaned != autonomousSosPhone.trim()) {
                 onUpdateSosPhone(cleaned)
             }
             if (editedFallDetection != fallDetectionEnabled) {
@@ -497,6 +503,15 @@ fun PatientHomeScreen(
                     body = stringResource(R.string.fall_overlay_prompt_body),
                     buttonText = stringResource(R.string.fall_overlay_prompt_button),
                     onGrantClick = { openOverlayPermissionSettings(context) }
+                )
+            }
+
+            if (needsBatteryExemption) {
+                FullScreenIntentWarningCard(
+                    title = stringResource(R.string.battery_warning_title),
+                    body = stringResource(R.string.battery_warning_body),
+                    buttonText = stringResource(R.string.battery_warning_button),
+                    onGrantClick = { openBatteryOptimizationSettings(context) }
                 )
             }
 

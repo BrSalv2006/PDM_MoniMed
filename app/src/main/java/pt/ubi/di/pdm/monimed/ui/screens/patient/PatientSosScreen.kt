@@ -16,7 +16,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.notifications.FallDetectionService
 import pt.ubi.di.pdm.monimed.notifications.GeoCoordinates
@@ -42,7 +41,6 @@ fun PatientSosScreen(
     sosPhone: String = ""
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var countdown by rememberSaveable { mutableIntStateOf(5) }
     var sent by rememberSaveable { mutableStateOf(false) }
     var capturedCoords by remember { mutableStateOf<GeoCoordinates?>(null) }
@@ -63,11 +61,8 @@ fun PatientSosScreen(
         if (!sent) {
             sent = true
             clearPendingFallAlert()
-            scope.launch {
-                val coords = capturedCoords ?: getCurrentCoordinatesOrNull(context, timeoutMs = 1_500L)
-                capturedCoords = coords
-                onSendSosNow(coords?.latitude, coords?.longitude)
-            }
+            // Dispatch immediately via ViewModel/repository scope so closing or locking never cancels SOS.
+            onSendSosNow(capturedCoords?.latitude, capturedCoords?.longitude)
         }
     }
 

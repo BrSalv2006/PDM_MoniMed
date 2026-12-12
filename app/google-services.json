@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "936890261481",
+    "project_id": "monimed-504b4",
+    "storage_bucket": "monimed-504b4.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:936890261481:android:eaef73b6269284ccbdf578",
+        "android_client_info": {
+          "package_name": "pt.ubi.di.pdm.monimed"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyANqQ5wvcZQd0OTXTAt3dGY7AOIUygNl5I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

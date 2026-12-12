@@ -1,5 +1,6 @@
 package pt.ubi.di.pdm.monimed
 
+import android.Manifest
 import androidx.lifecycle.SavedStateHandle
 import io.github.jan.supabase.auth.exception.AuthErrorCode
 import io.github.jan.supabase.auth.status.SessionStatus
@@ -7,20 +8,26 @@ import io.github.jan.supabase.auth.user.UserInfo
 import io.github.jan.supabase.auth.user.UserSession
 import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.ktor.client.HttpClient
+import io.ktor.client.call.HttpClientCall
 import io.ktor.client.engine.HttpClientEngineBase
 import io.ktor.client.engine.HttpClientEngineConfig
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
-import io.ktor.client.request.get
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.utils.EmptyContent
 import io.ktor.http.Headers
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpProtocolVersion
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
+import io.ktor.util.Attributes
 import io.ktor.util.date.GMTDate
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
@@ -68,10 +75,17 @@ import pt.ubi.di.pdm.monimed.data.sync.AuthenticatedUserSummary
 import pt.ubi.di.pdm.monimed.data.sync.MoniMedBackend
 import pt.ubi.di.pdm.monimed.data.sync.formatPhoneForDisplay
 import pt.ubi.di.pdm.monimed.data.sync.isFatalPostgresError
+import pt.ubi.di.pdm.monimed.data.sync.needsSessionRefreshForEpoch
 import pt.ubi.di.pdm.monimed.data.sync.normalizePortuguesePhone
 import pt.ubi.di.pdm.monimed.data.sync.shouldDiscardCrudException
+import pt.ubi.di.pdm.monimed.notifications.GeoCoordinates
+import pt.ubi.di.pdm.monimed.notifications.ReminderAccount
+import pt.ubi.di.pdm.monimed.notifications.defaultLocalRemindersEnabled
+import pt.ubi.di.pdm.monimed.notifications.shouldAcceptMissedDoseAlert
+import pt.ubi.di.pdm.monimed.ui.components.requiredRuntimePermissions
 import pt.ubi.di.pdm.monimed.ui.state.ActiveSessionRole
 import pt.ubi.di.pdm.monimed.ui.state.AlertType
+import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 import pt.ubi.di.pdm.monimed.ui.state.UiText
 import pt.ubi.di.pdm.monimed.ui.viewmodel.CaregiverUnlockResult
 import pt.ubi.di.pdm.monimed.ui.viewmodel.MoniMedViewModel
@@ -204,7 +218,7 @@ class MoniMedAuthAndViewModelTest {
     }
 
     @Test
-    fun `saveAppointment updates patientId when changing patient from A to B`() = runTest(testDispatcher) {
+    fun `saveAppointment preserves patientId and clears notes when blank`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
         val fakeBackend = FakeMoniMedBackend()
         val repo = MoniMedRepository(fakeDb.store, fakeBackend)
@@ -222,8 +236,9 @@ class MoniMedAuthAndViewModelTest {
         val initialAppointments = fakeDb.appointments.observeAll().first()
         val appointmentId = initialAppointments.single().id
         assertEquals("patient-a", initialAppointments.single().patientId)
+        assertEquals("Checkup", initialAppointments.single().notes)
 
-        // Change patient from A to B using the generated appointmentId
+        // Editing keeps original patientId immutable and clearing notes persists null
         repo.saveAppointment(
             id = appointmentId,
             patientId = "patient-b",
@@ -231,17 +246,134 @@ class MoniMedAuthAndViewModelTest {
             date = "10/12/2026",
             time = "10:00",
             location = "Hospital",
-            notes = "Checkup"
+            notes = "   "
         )
 
         val updatedAppointments = fakeDb.appointments.observeAll().first()
         val updatedAppointment = updatedAppointments.single()
         assertEquals(appointmentId, updatedAppointment.id)
-        assertEquals("patient-b", updatedAppointment.patientId)
+        assertEquals("patient-a", updatedAppointment.patientId)
+        assertNull(updatedAppointment.notes)
     }
 
     @Test
-    fun `crud error classifier never discards offline network exceptions and only flags fatal SQLSTATEs`() = runTest(testDispatcher) {
+    fun `saveMedication preserves original patientId on edit`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val repo = MoniMedRepository(fakeDb.store, FakeMoniMedBackend())
+
+        repo.saveMedication(
+            id = null,
+            patientId = "patient-a",
+            name = "Paracetamol",
+            dosage = "1 comp.",
+            schedules = listOf("08:00"),
+            currentStock = 20,
+            minimumStock = 5
+        )
+        val medId = fakeDb.medications.observeAll().first().single().id
+
+        repo.saveMedication(
+            id = medId,
+            patientId = "patient-b",
+            name = "Paracetamol",
+            dosage = "1 comp.",
+            schedules = listOf("08:00", "20:00"),
+            currentStock = 18,
+            minimumStock = 4
+        )
+        val updated = fakeDb.medications.getById(medId)
+        assertNotNull(updated)
+        assertEquals("patient-a", updated!!.patientId)
+        assertEquals(listOf("08:00", "20:00"), updated.schedules)
+    }
+
+    @Test
+    fun `updateAutonomousSosPhone clears sosPhone to null when blank`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val repo = MoniMedRepository(fakeDb.store, FakeMoniMedBackend())
+        fakeDb.userProfiles.upsert(
+            UserProfileEntity(
+                id = "auto-1",
+                profileType = "AUTONOMOUS",
+                name = "Sr. Manuel",
+                phone = "+351911111111",
+                sosPhone = "912345678"
+            )
+        )
+
+        repo.updateAutonomousSosPhone("   ")
+
+        val stored = fakeDb.userProfiles.getById("auto-1")
+        assertNotNull(stored)
+        assertNull(stored!!.sosPhone)
+    }
+
+    @Test
+    fun `sendSosAlert resolves fallback coordinates, enqueues flush when offline, and flushes unresolved alerts`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend().apply {
+            dispatchAlertShouldSucceed = false
+            fallbackCoordinatesToReturn = GeoCoordinates(40.277, -7.509)
+        }
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+
+        repo.sendSosAlert(patientId = "patient-a", senderName = "Ana", latitude = null, longitude = null)
+
+        val storedAlert = fakeDb.alerts.getUnresolved().single()
+        assertEquals(40.277, storedAlert.latitude!!, 0.0001)
+        assertEquals(-7.509, storedAlert.longitude!!, 0.0001)
+        assertEquals(1, fakeBackend.enqueueBackgroundFlushCalls)
+
+        fakeBackend.dispatchAlertShouldSucceed = true
+        val allFlushed = repo.flushPendingAlertsAndSync()
+        assertTrue(allFlushed)
+        assertEquals(2, fakeBackend.dispatchedAlerts.size)
+    }
+
+    @Test
+    fun `session refresh and caregiver notification helpers enforce reliability rules`() {
+        assertTrue(needsSessionRefreshForEpoch(isRefreshFailure = true, expiresAtEpochSeconds = 9_999L, nowEpochSeconds = 100L))
+        assertTrue(needsSessionRefreshForEpoch(isRefreshFailure = false, expiresAtEpochSeconds = null, nowEpochSeconds = 100L))
+        assertTrue(needsSessionRefreshForEpoch(isRefreshFailure = false, expiresAtEpochSeconds = 159L, nowEpochSeconds = 100L))
+        assertFalse(needsSessionRefreshForEpoch(isRefreshFailure = false, expiresAtEpochSeconds = 161L, nowEpochSeconds = 100L))
+
+        assertFalse(defaultLocalRemindersEnabled(isCaregiver = true))
+        assertTrue(defaultLocalRemindersEnabled(isCaregiver = false))
+
+        val ownedPatient = PatientUi(id = "pat-1", name = "Maria", age = 78, address = "", phone = "", caregiverId = "cg-1")
+        val caregiverAccount = ReminderAccount(key = "caregiver:cg-1", patients = listOf(ownedPatient), caregiver = true)
+        val patientAccount = ReminderAccount(key = "patient:pat-1", patients = listOf(ownedPatient), caregiver = false, dependent = true)
+        assertTrue(shouldAcceptMissedDoseAlert(caregiverAccount, "pat-1"))
+        assertFalse(shouldAcceptMissedDoseAlert(caregiverAccount, "pat-other"))
+        assertFalse(shouldAcceptMissedDoseAlert(patientAccount, "pat-1"))
+
+        val caregiverMissing = requiredRuntimePermissions(
+            notificationsPermission = Manifest.permission.POST_NOTIFICATIONS,
+            notificationsGranted = false,
+            isPatient = false,
+            locationGranted = false
+        )
+        assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), caregiverMissing)
+        val patientMissing = requiredRuntimePermissions(
+            notificationsPermission = Manifest.permission.POST_NOTIFICATIONS,
+            notificationsGranted = false,
+            isPatient = true,
+            locationGranted = false
+        )
+        assertTrue(Manifest.permission.POST_NOTIFICATIONS in patientMissing)
+        assertTrue(Manifest.permission.ACCESS_FINE_LOCATION in patientMissing)
+
+        val preTiramisuMissing = requiredRuntimePermissions(
+            notificationsPermission = null,
+            notificationsGranted = true,
+            isPatient = false,
+            locationGranted = false
+        )
+        assertTrue(preTiramisuMissing.isEmpty())
+    }
+
+    @Test
+    fun `crud error classifier never discards offline network exceptions and only flags fatal SQLSTATEs`() {
         val response = stubHttpResponse()
         fun restError(code: String?) = PostgrestRestException(
             message = "error",
@@ -270,21 +402,34 @@ class MoniMedAuthAndViewModelTest {
     }
 
     @OptIn(InternalAPI::class)
-    private suspend fun stubHttpResponse(): HttpResponse {
+    private fun stubHttpResponse(): HttpResponse {
         val engine = object : HttpClientEngineBase("TestEngine") {
             override val config = HttpClientEngineConfig()
             override suspend fun execute(data: HttpRequestData): HttpResponseData =
-                HttpResponseData(
-                    statusCode = HttpStatusCode.Forbidden,
-                    requestTime = GMTDate(),
-                    headers = Headers.Empty,
-                    version = HttpProtocolVersion.HTTP_1_1,
-                    body = ByteReadChannel.Empty,
-                    callContext = data.executionContext
-                )
+                throw UnsupportedOperationException("stub")
         }
-        return HttpClient(engine).use { client ->
-            client.get("https://example.test")
+        val client = HttpClient(engine)
+        val requestData = HttpRequestData(
+            url = Url("https://example.test"),
+            method = HttpMethod.Get,
+            headers = Headers.Empty,
+            body = EmptyContent,
+            executionContext = Job().apply { complete() },
+            attributes = Attributes()
+        )
+        val responseData = HttpResponseData(
+            statusCode = HttpStatusCode.Forbidden,
+            requestTime = GMTDate(),
+            headers = Headers.Empty,
+            version = HttpProtocolVersion.HTTP_1_1,
+            body = ByteReadChannel.Empty,
+            callContext = EmptyCoroutineContext
+        )
+        return try {
+            HttpClientCall(client, requestData, responseData).response
+        } finally {
+            client.close()
+            engine.close()
         }
     }
 
@@ -779,6 +924,8 @@ private class FakeLocalDatabase {
     val doses = object : DoseDao {
         override fun observeByDate(doseDate: String): Flow<List<DoseEntity>> =
             dosesFlow.map { list -> list.filter { it.doseDate == doseDate } }
+        override fun observeByDates(dates: List<String>): Flow<List<DoseEntity>> =
+            dosesFlow.map { list -> list.filter { it.doseDate in dates } }
         override suspend fun getById(id: String): DoseEntity? = dosesFlow.value.firstOrNull { it.id == id }
         override suspend fun upsert(dose: DoseEntity) {
             dosesFlow.value = dosesFlow.value.filterNot { it.id == dose.id } + dose
@@ -824,6 +971,7 @@ private class FakeLocalDatabase {
     val alerts = object : AlertDao {
         override fun observeAll(): Flow<List<AlertEntity>> = alertsFlow
         override suspend fun getById(id: String): AlertEntity? = alertsFlow.value.firstOrNull { it.id == id }
+        override suspend fun getUnresolved(): List<AlertEntity> = alertsFlow.value.filter { !it.resolved }
         override suspend fun upsert(alert: AlertEntity) {
             alertsFlow.value = alertsFlow.value.filterNot { it.id == alert.id } + alert
         }
@@ -864,6 +1012,9 @@ private class FakeMoniMedBackend : MoniMedBackend {
     var onLinkPatient: (() -> Unit)? = null
     var expectedCaregiverCode: String? = null
     var verifyCodeError: Throwable? = null
+    var dispatchAlertShouldSucceed: Boolean = true
+    var enqueueBackgroundFlushCalls: Int = 0
+    var fallbackCoordinatesToReturn: GeoCoordinates? = null
     val dispatchedAlerts = mutableListOf<AlertEntity>()
 
     override fun currentUserOrNull(): AuthenticatedUserSummary? = nextAuthenticatedUser
@@ -928,9 +1079,14 @@ private class FakeMoniMedBackend : MoniMedBackend {
         return expectedCaregiverCode != null && code == expectedCaregiverCode
     }
     override suspend fun fetchFcmTokenOrNull(): String? = null
-    override suspend fun dispatchAlertImmediate(alert: AlertEntity) {
+    override suspend fun dispatchAlertImmediate(alert: AlertEntity): Boolean {
         dispatchedAlerts += alert
+        return dispatchAlertShouldSucceed
     }
+    override fun enqueueBackgroundAlertFlush() {
+        enqueueBackgroundFlushCalls++
+    }
+    override suspend fun resolveCurrentCoordinatesOrNull(): GeoCoordinates? = fallbackCoordinatesToReturn
     override suspend fun hasPendingUploads(): Boolean = false
 
     override suspend fun clearLocalDatabase() {

@@ -61,6 +61,9 @@ interface DoseDao {
     @Query("SELECT * FROM doses WHERE dose_date = :doseDate ORDER BY scheduled_time ASC")
     fun observeByDate(doseDate: String): Flow<List<DoseEntity>>
 
+    @Query("SELECT * FROM doses WHERE dose_date IN (:dates) ORDER BY dose_date ASC, scheduled_time ASC")
+    fun observeByDates(dates: List<String>): Flow<List<DoseEntity>>
+
     @Query("SELECT * FROM doses WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): DoseEntity?
 
@@ -117,6 +120,9 @@ interface AlertDao {
 
     @Query("SELECT * FROM alerts WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): AlertEntity?
+
+    @Query("SELECT * FROM alerts WHERE resolved = 0")
+    suspend fun getUnresolved(): List<AlertEntity>
 
     @Upsert
     suspend fun upsert(alert: AlertEntity)

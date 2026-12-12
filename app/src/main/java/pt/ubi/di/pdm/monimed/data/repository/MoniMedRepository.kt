@@ -3,11 +3,8 @@ package pt.ubi.di.pdm.monimed.data.repository
 import co.touchlab.kermit.Logger
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -115,6 +112,7 @@ interface MoniMedRepositoryContract {
     fun observePatients(): Flow<List<PatientUi>>
     fun observeMedications(): Flow<List<MedicationEntity>>
     fun observeDosesByDate(doseDate: String): Flow<List<DoseEntity>>
+    fun observeDosesByDates(dates: List<String>): Flow<List<DoseEntity>>
     fun observeAppointments(): Flow<List<AppointmentUi>>
     fun observeBloodPressureRecords(): Flow<List<BloodPressureUi>>
     fun observeAlerts(): Flow<List<AlertUi>>
@@ -192,6 +190,7 @@ interface MoniMedRepositoryContract {
         description: String,
         timeLabel: String
     )
+    suspend fun flushPendingAlertsAndSync(): Boolean
     suspend fun resolveAlert(alertId: String)
 }
 
@@ -247,21 +246,14 @@ class MoniMedRepository(
     override fun observeDosesByDate(doseDate: String): Flow<List<DoseEntity>> =
         localStore.dose.observeByDate(doseDate)
 
+    override fun observeDosesByDates(dates: List<String>): Flow<List<DoseEntity>> =
+        localStore.dose.observeByDates(dates)
+
     override fun observeAppointments(): Flow<List<AppointmentUi>> =
-        combine(
-            localStore.appointment.observeAll().map { rows ->
-                rows.sortedWith(compareBy({ parseDateSortKey(it.date) }, { parseAppointmentTime(it.time) }))
-            },
-            flow {
-                while (true) {
-                    emit(Unit)
-                    // Recalculate the boundary after every wake-up to avoid accumulating drift.
-                    delay(60_000L - Math.floorMod(System.currentTimeMillis(), 60_000L))
-                }
-            }
-        ) { list, _ ->
+        localStore.appointment.observeAll().map { rows ->
             val now = LocalDateTime.now()
-            list.map { it.toUi(now) }
+            rows.sortedWith(compareBy({ parseDateSortKey(it.date) }, { parseAppointmentTime(it.time) }))
+                .map { it.toUi(now) }
         }
 
     override fun observeBloodPressureRecords(): Flow<List<BloodPressureUi>> =
@@ -439,11 +431,12 @@ class MoniMedRepository(
     }
 
     override suspend fun updateAutonomousSosPhone(sosPhone: String) {
-        val cleaned = sosPhone.trim()
-        if (cleaned.isBlank()) return
+        val normalized = sosPhone.trim().ifBlank { null }
         val profile = localStore.userProfile.observeCurrentProfile().first() ?: return
         if (profile.profileType != "AUTONOMOUS") return
-        localStore.userProfile.upsert(profile.copy(sosPhone = cleaned))
+        if (profile.sosPhone != normalized) {
+            localStore.userProfile.upsert(profile.copy(sosPhone = normalized))
+        }
     }
 
     override suspend fun updatePatientFallDetection(fallDetectionEnabled: Boolean) {
@@ -616,17 +609,17 @@ class MoniMedRepository(
         notes: String?
     ) {
         val shortDate = extractShortDate(date)
+        val normalizedNotes = notes?.trim()?.ifBlank { null }
         val existing = id?.let { localStore.appointment.getById(it) }
         if (existing != null) {
             localStore.appointment.upsert(
                 existing.copy(
-                    patientId = patientId.ifBlank { existing.patientId },
                     specialty = specialty,
                     date = date,
                     shortDate = shortDate,
                     time = time,
                     location = location,
-                    notes = notes
+                    notes = normalizedNotes
                 )
             )
             return
@@ -641,7 +634,7 @@ class MoniMedRepository(
                 shortDate = shortDate,
                 time = time,
                 location = location,
-                notes = notes
+                notes = normalizedNotes
             )
         )
     }
@@ -680,7 +673,7 @@ class MoniMedRepository(
                     createdAt = Instant.now().toString()
                 )
                 localStore.alert.upsert(alert)
-                backend.dispatchAlertImmediate(alert)
+                dispatchAlertWithBackgroundFallback(alert)
             }
         }
     }
@@ -697,6 +690,11 @@ class MoniMedRepository(
         longitude: Double?
     ) {
         if (patientId.isBlank()) return
+        val fallbackCoords = if (latitude == null || longitude == null) {
+            backend.resolveCurrentCoordinatesOrNull()
+        } else {
+            null
+        }
         val timeNow = LocalDateTime.now().format(SOS_TIME_FORMATTER)
         val formatted = formatSosAlert(senderName, timeNow)
         val alert = AlertEntity(
@@ -706,13 +704,13 @@ class MoniMedRepository(
             title = formatted.title,
             description = formatted.description,
             timeLabel = formatted.timeLabel,
-            latitude = latitude,
-            longitude = longitude,
+            latitude = latitude ?: fallbackCoords?.latitude,
+            longitude = longitude ?: fallbackCoords?.longitude,
             resolved = false,
             createdAt = Instant.now().toString()
         )
         localStore.alert.upsert(alert)
-        backend.dispatchAlertImmediate(alert)
+        dispatchAlertWithBackgroundFallback(alert)
     }
 
     override suspend fun sendMissedDoseAlert(
@@ -734,7 +732,30 @@ class MoniMedRepository(
             createdAt = Instant.now().toString()
         )
         localStore.alert.upsert(alert)
-        backend.dispatchAlertImmediate(alert)
+        dispatchAlertWithBackgroundFallback(alert)
+    }
+
+    override suspend fun flushPendingAlertsAndSync(): Boolean {
+        startSyncIfConfigured(forceReconnect = true)
+        val urgentAlerts = localStore.alert.getUnresolved().filter { alert ->
+            alert.type == AlertType.SOS.name ||
+                alert.type == AlertType.BP_CRISIS.name ||
+                alert.type == AlertType.MISSED_DOSE.name
+        }
+        var allDispatched = true
+        for (alert in urgentAlerts) {
+            if (!backend.dispatchAlertImmediate(alert)) {
+                allDispatched = false
+            }
+        }
+        return allDispatched && !backend.hasPendingUploads()
+    }
+
+    private suspend fun dispatchAlertWithBackgroundFallback(alert: AlertEntity) {
+        val delivered = backend.dispatchAlertImmediate(alert)
+        if (!delivered || backend.hasPendingUploads()) {
+            backend.enqueueBackgroundAlertFlush()
+        }
     }
 
     override suspend fun resolveAlert(alertId: String) {
@@ -861,9 +882,6 @@ internal fun AppointmentEntity.toUi(now: LocalDateTime = LocalDateTime.now()): A
         isUpcoming = isUpcoming
     )
 }
-
-internal fun AppointmentEntity.toUi(today: LocalDate): AppointmentUi =
-    toUi(today.atStartOfDay())
 
 internal fun BloodPressureEntity.toUi(): BloodPressureUi = BloodPressureUi(
     id = id,

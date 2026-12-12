@@ -214,7 +214,7 @@ fun CaregiverEditMedicationScreen(
             ) {
                 Spacer(modifier = Modifier.height(6.dp))
 
-                if (showPatientSelector && patients.isNotEmpty()) {
+                if (!isEditing && showPatientSelector && patients.isNotEmpty()) {
                     PatientDropdownSelector(
                         patients = patients,
                         selectedPatient = selectedPatient,

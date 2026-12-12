@@ -10,7 +10,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val TIME_SLOT_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+internal val TIME_SLOT_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 private const val DUE_BEFORE_MINUTES = 30L
 private const val DUE_AFTER_MINUTES = 120L
 
@@ -44,11 +44,15 @@ fun parseScheduleSlot(slot: String): LocalTime? =
 internal fun MoniMedRepositoryContract.observeScheduledMedications(today: LocalDate): Flow<List<MedicationUi>> =
     combine(
         observeMedications(),
-        observeDosesByDate(today.minusDays(1).toString()),
-        observeDosesByDate(today.toString()),
-        observeDosesByDate(today.plusDays(1).toString())
-    ) { medications, yesterday, current, tomorrow ->
-        val taken = (yesterday + current + tomorrow).filter { it.taken }.groupBy { it.medicationId }
+        observeDosesByDates(
+            listOf(
+                today.minusDays(1).toString(),
+                today.toString(),
+                today.plusDays(1).toString()
+            )
+        )
+    ) { medications, windowDoses ->
+        val taken = windowDoses.filter { it.taken }.groupBy { it.medicationId }
         medications.map { med ->
             val doses = taken[med.id].orEmpty()
             med.toUi(doses.filter { it.doseDate == today.toString() }).copy(

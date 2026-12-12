@@ -152,7 +152,6 @@ fun MoniMedApp(
     val patients by viewModel.patients.collectAsStateWithLifecycle()
     val medications by viewModel.medications.collectAsStateWithLifecycle()
     val reminderAccount by viewModel.reminderAccount.collectAsStateWithLifecycle()
-    var reminderConfiguredFor by remember { mutableStateOf<String?>(null) }
     val appointments by viewModel.appointments.collectAsStateWithLifecycle()
     val bloodPressureRecords by viewModel.bloodPressureRecords.collectAsStateWithLifecycle()
     val alerts by viewModel.alerts.collectAsStateWithLifecycle()
@@ -177,7 +176,6 @@ fun MoniMedApp(
     }
 
     var runtimePromptedForRole by rememberSaveable { mutableStateOf<String?>(null) }
-    var permissionsReadyForRole by remember { mutableStateOf<ActiveSessionRole?>(null) }
     var onboardingDismissedForRole by rememberSaveable { mutableStateOf<String?>(null) }
     var showPermissionOnboardingDialog by rememberSaveable { mutableStateOf(false) }
     var specialPermissionsState by remember {
@@ -185,7 +183,6 @@ fun MoniMedApp(
     }
 
     fun refreshSpecialPermissionsAndMaybeShow(role: ActiveSessionRole) {
-        permissionsReadyForRole = role
         val updated = readSpecialPermissionsState(context, role)
         specialPermissionsState = updated
         showPermissionOnboardingDialog = role != ActiveSessionRole.DISCONNECTED &&
@@ -196,6 +193,9 @@ fun MoniMedApp(
     val runtimePermissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
+        if (results[Manifest.permission.POST_NOTIFICATIONS] == true) {
+            viewModel.syncFcmToken()
+        }
         val grantedLocation = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (grantedLocation && monitorTarget != null) {
@@ -238,7 +238,6 @@ fun MoniMedApp(
     LaunchedEffect(activeSessionRole) {
         when (activeSessionRole) {
             ActiveSessionRole.DISCONNECTED -> {
-                permissionsReadyForRole = null
                 runtimePromptedForRole = null
                 onboardingDismissedForRole = null
                 showPermissionOnboardingDialog = false
@@ -300,7 +299,6 @@ fun MoniMedApp(
     LaunchedEffect(initializing, activeSessionRole, account, medications) {
         if (initializing) return@LaunchedEffect
         if (activeSessionRole == ActiveSessionRole.DISCONNECTED) {
-            reminderConfiguredFor = null
             MedicationReminderScheduler.syncAlarms(context, emptyList(), null)
         } else if (account != null && account.patients.isNotEmpty() && medications.isNotEmpty()) {
             MedicationReminderScheduler.syncAlarms(context, medications, account)
@@ -324,16 +322,6 @@ fun MoniMedApp(
                 if (account.caregiver) viewModel.syncFcmToken()
             })
         }
-    }
-    if (!initializing && account != null && permissionsReadyForRole == activeSessionRole &&
-        !showPermissionOnboardingDialog &&
-        (account.dependent || reminderConfiguredFor == account.key)
-    ) {
-        MedicationNotificationSettings(
-            medications, account, firstReminderOnly = true,
-            onEnabled = { if (account.caregiver) viewModel.syncFcmToken() },
-            onHandled = { reminderConfiguredFor = null }
-        )
     }
 
     if (showPermissionOnboardingDialog && activeSessionRole != ActiveSessionRole.DISCONNECTED) {
@@ -481,7 +469,6 @@ fun MoniMedApp(
                 onDeletePatient = viewModel::deletePatient,
                 onResetPatientCode = viewModel::resetPatientPairingCode,
                 onSaveMedication = { id, patientId, name, dosage, schedules, currentStock, minimumStock ->
-                    val changed = medications.firstOrNull { it.id == id }?.schedules != schedules
                     viewModel.saveMedication(
                         id = id,
                         patientId = patientId,
@@ -489,12 +476,7 @@ fun MoniMedApp(
                         dosage = dosage,
                         schedules = schedules,
                         currentStock = currentStock,
-                        minimumStock = minimumStock,
-                        onSaved = {
-                            if (changed && account != null && account.owns(patientId)) {
-                                reminderConfiguredFor = account.key
-                            }
-                        }
+                        minimumStock = minimumStock
                     )
                 },
                 onDeleteMedication = viewModel::deleteMedication,
@@ -670,12 +652,7 @@ fun MoniMedApp(
                                         dosage = dosage,
                                         schedules = schedules,
                                         currentStock = currentStock,
-                                        minimumStock = minimumStock,
-                                        onSaved = {
-                                            if (account != null && account.owns(pId) && existing?.schedules != schedules) {
-                                                reminderConfiguredFor = account.key
-                                            }
-                                        }
+                                        minimumStock = minimumStock
                                     )
                                     popPatientRoute()
                                 },

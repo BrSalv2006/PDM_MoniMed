@@ -78,29 +78,18 @@ object MedicationReminderScheduler {
     internal const val CHANNEL_ID_REMINDER = "monimed_med_reminders"
     private const val KEY_ENABLED = "reminders_enabled"
     internal const val KEY_OWNER = "active_owner"
-    private const val KEY_PROMPTED = "notification_prompt_shown"
 
     private fun preferences(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    internal fun isEnabled(context: Context, account: ReminderAccount): Boolean {
-        val prefs = preferences(context)
-        val key = "$KEY_ENABLED:${account.key}"
-        if (!account.caregiver && prefs.contains(KEY_ENABLED)) {
-            val previous = prefs.getBoolean(KEY_ENABLED, true)
-            prefs.edit { putBoolean(key, previous).remove(KEY_ENABLED) }
-        }
-        return prefs.getBoolean(key, true)
-    }
+    internal fun isEnabled(context: Context, account: ReminderAccount): Boolean =
+        preferences(context).getBoolean(
+            "$KEY_ENABLED:${account.key}",
+            defaultLocalRemindersEnabled(account.caregiver)
+        )
 
     internal fun canReceive(context: Context, account: ReminderAccount): Boolean =
         preferences(context).getString(KEY_OWNER, null) == account.key && isEnabled(context, account)
-
-    internal fun wasPrompted(context: Context) = preferences(context).getBoolean(KEY_PROMPTED, false)
-
-    internal fun markPrompted(context: Context) {
-        preferences(context).edit { putBoolean(KEY_PROMPTED, true) }
-    }
 
     @Synchronized
     internal fun setEnabled(
@@ -483,6 +472,33 @@ class MedicationReminderBootReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 MedicationReminderScheduler.rescheduleFromDatabase(context)
+                if (action == Intent.ACTION_BOOT_COMPLETED) {
+                    val app = context.applicationContext as? MoniMedApplication
+                    val repo = app?.repository
+                    if (repo != null) {
+                        val profile = repo.observeCurrentProfile().first()
+                        val patient = repo.observePatients().first().firstOrNull()
+                        val isAutonomous = profile?.profileType == "AUTONOMOUS"
+                        val shouldStartFallMonitor = patient != null && when {
+                            isAutonomous -> profile.fallDetectionEnabled
+                            profile == null -> patient.fallDetectionEnabled
+                            else -> false
+                        }
+                        if (shouldStartFallMonitor) {
+                            try {
+                                FallDetectionService.start(
+                                    context = context,
+                                    patientId = patient.id,
+                                    patientName = patient.name,
+                                    isAutonomous = isAutonomous,
+                                    sosPhone = if (isAutonomous) profile.sosPhone.orEmpty() else ""
+                                )
+                            } catch (e: Exception) {
+                                Logger.withTag("MedReminder").w(e) { "Unable to restart fall detection on boot" }
+                            }
+                        }
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -494,3 +510,5 @@ class MedicationReminderBootReceiver : BroadcastReceiver() {
         }
     }
 }
+
+internal fun defaultLocalRemindersEnabled(isCaregiver: Boolean): Boolean = !isCaregiver

@@ -482,6 +482,12 @@ fun AppointmentCard(
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text(text = stringResource(R.string.appointment_delete_dialog_title)) },
+            text = {
+                Text(
+                    text = stringResource(R.string.appointment_delete_dialog_body, appointment.specialty),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {

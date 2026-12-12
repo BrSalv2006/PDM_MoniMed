@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.PowerManager
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import co.touchlab.kermit.Logger
@@ -66,6 +67,9 @@ import pt.ubi.di.pdm.monimed.data.local.MoniMedDatabase
 import pt.ubi.di.pdm.monimed.data.local.PatientEntity
 import pt.ubi.di.pdm.monimed.data.local.UserProfileEntity
 import pt.ubi.di.pdm.monimed.data.repository.CaregiverPinRateLimitedException
+import pt.ubi.di.pdm.monimed.notifications.GeoCoordinates
+import pt.ubi.di.pdm.monimed.notifications.SosAlertSyncWorker
+import pt.ubi.di.pdm.monimed.notifications.getCurrentCoordinatesOrNull
 import kotlin.coroutines.resume
 
 @Serializable
@@ -197,7 +201,9 @@ interface MoniMedBackend {
     suspend fun linkPatientWithCode(code: String): String
     suspend fun verifyCaregiverCode(code: String): Boolean
     suspend fun fetchFcmTokenOrNull(): String?
-    suspend fun dispatchAlertImmediate(alert: AlertEntity)
+    suspend fun dispatchAlertImmediate(alert: AlertEntity): Boolean
+    fun enqueueBackgroundAlertFlush() {}
+    suspend fun resolveCurrentCoordinatesOrNull(): GeoCoordinates? = null
     suspend fun hasPendingUploads(): Boolean
     suspend fun clearLocalDatabase()
     suspend fun signOut()
@@ -399,15 +405,7 @@ class MoniMedSyncManager(
 
     private suspend fun handleNetworkRestored() {
         if (!isConfigured) return
-        if (supabase.auth.sessionStatus.value is SessionStatus.RefreshFailure) {
-            try {
-                supabase.auth.refreshCurrentSession()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                syncLogger.w(e) { "Session refresh failed when connectivity returned" }
-            }
-        }
+        refreshSessionIfExpiredOrStale()
         val shouldFlushPending = syncMutex.withLock {
             val ps = powerSyncDb
             isSyncConnected && ps != null && runCatching { ps.getNextCrudTransaction() != null }.getOrDefault(false)
@@ -420,6 +418,29 @@ class MoniMedSyncManager(
             } catch (e: Exception) {
                 syncLogger.w(e) { "Failed to wake PowerSync upload queue on connectivity restore" }
             }
+        }
+    }
+
+    private suspend fun refreshSessionIfExpiredOrStale(): Boolean {
+        val status = supabase.auth.sessionStatus.value
+        val session = supabase.auth.currentSessionOrNull() ?: return false
+        val nowEpochSeconds = System.currentTimeMillis() / 1_000L
+        val needsRefresh = needsSessionRefreshForEpoch(
+            isRefreshFailure = status is SessionStatus.RefreshFailure,
+            expiresAtEpochSeconds = session.expiresAt.epochSeconds,
+            nowEpochSeconds = nowEpochSeconds
+        )
+        if (!needsRefresh) return true
+        return try {
+            withTimeoutOrNull(SESSION_REFRESH_TIMEOUT_MS) {
+                supabase.auth.refreshCurrentSession()
+            }
+            supabase.auth.currentSessionOrNull() != null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            syncLogger.w(e) { "Background Supabase session refresh failed" }
+            false
         }
     }
 
@@ -730,21 +751,48 @@ class MoniMedSyncManager(
         }
     }
 
-    override suspend fun dispatchAlertImmediate(alert: AlertEntity) {
-        if (!isConfigured || supabase.auth.currentSessionOrNull() == null) return
-        try {
-            withTimeoutOrNull(ALERT_DISPATCH_TIMEOUT_MS) {
+    override suspend fun dispatchAlertImmediate(alert: AlertEntity): Boolean {
+        if (!isConfigured || supabase.auth.currentSessionOrNull() == null) return false
+        val wakeLock = appContext.getSystemService(PowerManager::class.java)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MoniMed::SosDispatch")
+            ?.apply {
+                setReferenceCounted(false)
+                acquire(ALERT_WAKELOCK_TIMEOUT_MS)
+            }
+        return try {
+            refreshSessionIfExpiredOrStale()
+            val acked = withTimeoutOrNull(ALERT_DISPATCH_TIMEOUT_MS) {
                 supabase.postgrest[TABLE_ALERTS].upsert(alert.toRemoteDto()) {
                     onConflict = "id"
                     ignoreDuplicates = true
                 }
+                true
+            } ?: false
+            if (!acked) {
+                syncLogger.w { "Immediate alert cloud dispatch timed out; keeping WorkManager retry" }
             }
+            acked
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             syncLogger.w(e) { "Immediate alert cloud dispatch failed; queued for PowerSync upload" }
+            false
+        } finally {
+            if (wakeLock?.isHeld == true) {
+                try {
+                    wakeLock.release()
+                } catch (_: Exception) {
+                }
+            }
         }
     }
+
+    override fun enqueueBackgroundAlertFlush() {
+        SosAlertSyncWorker.enqueue(appContext)
+    }
+
+    override suspend fun resolveCurrentCoordinatesOrNull(): GeoCoordinates? =
+        getCurrentCoordinatesOrNull(appContext, timeoutMs = SOS_FALLBACK_LOCATION_TIMEOUT_MS)
 
     override suspend fun hasPendingUploads(): Boolean {
         return syncMutex.withLock {
@@ -782,6 +830,9 @@ class MoniMedSyncManager(
         const val FIRST_SYNC_WAIT_TIMEOUT_MS = 2_500L
         const val FCM_TOKEN_TIMEOUT_MS = 2_500L
         const val ALERT_DISPATCH_TIMEOUT_MS = 8_000L
+        const val SESSION_REFRESH_TIMEOUT_MS = 5_000L
+        const val ALERT_WAKELOCK_TIMEOUT_MS = 15_000L
+        const val SOS_FALLBACK_LOCATION_TIMEOUT_MS = 1_500L
     }
 
     override fun close() {
@@ -801,6 +852,16 @@ class MoniMedSyncManager(
 }
 
 private const val TABLE_ALERTS = "alerts"
+private const val SESSION_REFRESH_MARGIN_SECONDS = 60L
+
+internal fun needsSessionRefreshForEpoch(
+    isRefreshFailure: Boolean,
+    expiresAtEpochSeconds: Long?,
+    nowEpochSeconds: Long
+): Boolean =
+    isRefreshFailure ||
+        expiresAtEpochSeconds == null ||
+        expiresAtEpochSeconds <= nowEpochSeconds + SESSION_REFRESH_MARGIN_SECONDS
 
 private val FATAL_POSTGRES_CODE_PATTERNS = listOf(
     Regex("^22...$"),

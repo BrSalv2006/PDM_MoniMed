@@ -57,8 +57,10 @@ import kotlinx.coroutines.launch
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.ui.components.FullScreenIntentWarningCard
 import pt.ubi.di.pdm.monimed.ui.components.SignOutConfirmDialog
+import pt.ubi.di.pdm.monimed.ui.components.isIgnoringBatteryOptimizations
 import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
+import pt.ubi.di.pdm.monimed.ui.components.openBatteryOptimizationSettings
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.CaregiverSettingsUi
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
@@ -99,12 +101,16 @@ fun CaregiverSettingsScreen(
             }
         )
     }
+    var needsBatteryExemption by remember {
+        mutableStateOf(!isIgnoringBatteryOptimizations(context))
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val nm = context.getSystemService(NotificationManager::class.java)
             needsFullScreenIntentPermission = nm != null && !nm.canUseFullScreenIntent()
         }
+        needsBatteryExemption = !isIgnoringBatteryOptimizations(context)
     }
 
     if (showSignOutConfirmDialog) {
@@ -200,7 +206,15 @@ fun CaregiverSettingsScreen(
                 }
             }
 
-            notificationSettings()
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    notificationSettings()
+                }
+            }
 
             // 6-digit pairing PIN Card
             Card(
@@ -268,6 +282,15 @@ fun CaregiverSettingsScreen(
                     title = stringResource(R.string.settings_fsi_title),
                     body = stringResource(R.string.settings_fsi_description),
                     buttonText = stringResource(R.string.settings_fsi_button)
+                )
+            }
+
+            if (needsBatteryExemption) {
+                FullScreenIntentWarningCard(
+                    title = stringResource(R.string.battery_warning_title),
+                    body = stringResource(R.string.battery_warning_body),
+                    buttonText = stringResource(R.string.battery_warning_button),
+                    onGrantClick = { openBatteryOptimizationSettings(context) }
                 )
             }
 

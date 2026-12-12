@@ -16,6 +16,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -45,6 +47,7 @@ import pt.ubi.di.pdm.monimed.ui.state.CaregiverSettingsUi
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 import pt.ubi.di.pdm.monimed.ui.state.PendingOtpChallenge
+import pt.ubi.di.pdm.monimed.ui.state.TIME_SLOT_FORMATTER
 import pt.ubi.di.pdm.monimed.ui.state.UiText
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -179,7 +182,15 @@ class MoniMedViewModel(
     private val appointmentRefresh = MutableStateFlow(0L)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val appointments: StateFlow<List<AppointmentUi>> = appointmentRefresh.flatMapLatest {
+    val appointments: StateFlow<List<AppointmentUi>> = combine(
+        appointmentRefresh,
+        flow {
+            while (true) {
+                emit(Unit)
+                delay(60_000L - Math.floorMod(System.currentTimeMillis(), 60_000L))
+            }
+        }
+    ) { refresh, _ -> refresh }.flatMapLatest {
         repository.observeAppointments()
     }.stateIn(
         scope = viewModelScope,
@@ -596,7 +607,11 @@ class MoniMedViewModel(
 
     fun markDosesForSlot(scheduledAt: LocalDateTime, medicationsToMark: List<MedicationUi>) {
         launchSafely {
-            repository.markDosesForSlot(scheduledAt.toLocalTime().toString(), medicationsToMark, scheduledAt.toLocalDate().toString())
+            repository.markDosesForSlot(
+                slot = scheduledAt.format(TIME_SLOT_FORMATTER),
+                medications = medicationsToMark,
+                doseDate = scheduledAt.toLocalDate().toString()
+            )
         }
     }
 
