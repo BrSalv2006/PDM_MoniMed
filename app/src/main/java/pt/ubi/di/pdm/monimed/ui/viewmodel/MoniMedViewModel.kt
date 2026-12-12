@@ -169,7 +169,7 @@ class MoniMedViewModel(
         )
 
     val patients: StateFlow<List<PatientUi>> = repository.observePatients()
-        .onEach { _hasLoadedPatients.value = true }
+        .onEach { if (!explicitSignOut.value) _hasLoadedPatients.value = true }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -197,7 +197,7 @@ class MoniMedViewModel(
     val medications: StateFlow<List<MedicationUi>> = currentDateFlow.flatMapLatest { date ->
         repository.observeScheduledMedications(LocalDate.parse(date))
     }.onEach {
-        _hasLoadedMedications.value = true
+        if (!explicitSignOut.value) _hasLoadedMedications.value = true
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -220,7 +220,7 @@ class MoniMedViewModel(
             if (row.isUpcoming == upcoming) row else row.copy(isUpcoming = upcoming)
         }
     }.onEach {
-        _hasLoadedAppointments.value = true
+        if (!explicitSignOut.value) _hasLoadedAppointments.value = true
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -579,6 +579,9 @@ class MoniMedViewModel(
 
     fun signOut() {
         savedStateHandle[KEY_EXPLICIT_SIGN_OUT] = true
+        _hasLoadedPatients.value = false
+        _hasLoadedMedications.value = false
+        _hasLoadedAppointments.value = false
         activeAuthJob?.cancel()
         activeAuthJob = null
         isAuthTransitionInProgress.value = false

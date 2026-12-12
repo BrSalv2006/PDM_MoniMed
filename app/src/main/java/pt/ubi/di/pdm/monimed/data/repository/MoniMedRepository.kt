@@ -467,6 +467,11 @@ class MoniMedRepository(
     }
 
     override suspend fun deletePatient(id: String) {
+        localStore.dose.deleteByPatientId(id)
+        localStore.medication.deleteByPatientId(id)
+        localStore.appointment.deleteByPatientId(id)
+        localStore.bloodPressure.deleteByPatientId(id)
+        localStore.alert.deleteByPatientId(id)
         localStore.patient.deleteById(id)
     }
 

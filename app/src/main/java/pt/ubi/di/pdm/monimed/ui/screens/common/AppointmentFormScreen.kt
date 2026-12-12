@@ -120,9 +120,10 @@ fun AppointmentFormScreen(
 
         val today = LocalDate.now()
         val parsedAppointmentDate = parseAppointmentDate(dateState.text.toString())
+        val isDateUnchanged = isEditing && dateState.text.toString().trim() == existingAppointment.date.trim()
         val canSave = specialtyState.text.isNotBlank() &&
             parsedAppointmentDate != null &&
-            !parsedAppointmentDate.isBefore(today) &&
+            (!parsedAppointmentDate.isBefore(today) || isDateUnchanged) &&
             timeState.text.isNotBlank() &&
             locationState.text.isNotBlank() &&
             (!showPatientSelector || selectedPatient != null)

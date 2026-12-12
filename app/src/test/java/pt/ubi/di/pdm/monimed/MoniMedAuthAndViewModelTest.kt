@@ -508,6 +508,39 @@ class MoniMedAuthAndViewModelTest {
         }
 
     @Test
+    fun `repository deletePatient removes child medications, doses, appointments, bp records, and alerts`() =
+        runTest(testDispatcher) {
+            val fakeDb = FakeLocalDatabase()
+            val fakeBackend = FakeMoniMedBackend(fakeDb)
+            val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+            fakeDb.patients.upsert(PatientEntity(id = "pat-1", caregiverId = "cg-1", name = "Utente 1"))
+            fakeDb.patients.upsert(PatientEntity(id = "pat-2", caregiverId = "cg-1", name = "Utente 2"))
+            fakeDb.medications.upsert(MedicationEntity(id = "med-1", patientId = "pat-1", name = "Med A", dosage = "10mg"))
+            fakeDb.medications.upsert(MedicationEntity(id = "med-2", patientId = "pat-2", name = "Med B", dosage = "20mg"))
+            fakeDb.doses.upsert(
+                DoseEntity(id = "dose-1", patientId = "pat-1", medicationId = "med-1", doseDate = "2026-12-12", scheduledTime = "08:00")
+            )
+            fakeDb.appointments.upsert(
+                AppointmentEntity(id = "app-1", patientId = "pat-1", specialty = "Cardio", date = "20/12/2026", shortDate = "20 Dez", time = "10:00", location = "UBI")
+            )
+            fakeDb.bloodPressure.upsert(
+                BloodPressureEntity(id = "bp-1", patientId = "pat-1", recordedLabel = "Hoje", systolic = 120, diastolic = 80, recordedAt = "2026-12-12T10:00:00Z")
+            )
+            fakeDb.alerts.upsert(
+                AlertEntity(id = "al-1", patientId = "pat-1", type = "SOS", title = "SOS", description = "SOS", timeLabel = "10:00", createdAt = "2026-12-12T10:00:00Z")
+            )
+
+            repo.deletePatient("pat-1")
+
+            assertEquals(listOf("pat-2"), repo.observePatients().first().map { it.id })
+            assertEquals(listOf("med-2"), fakeDb.medications.observeAll().first().map { it.id })
+            assertTrue(fakeDb.doses.observeByDate("2026-12-12").first().isEmpty())
+            assertTrue(repo.observeAppointments().first().isEmpty())
+            assertTrue(repo.observeBloodPressureRecords().first().isEmpty())
+            assertTrue(repo.observeAlerts().first().isEmpty())
+        }
+
+    @Test
     fun `repository verifyPhoneOtpAndCompleteAuth enforces role match and bootstraps autonomous profile`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
         val fakeBackend = FakeMoniMedBackend(fakeDb)
@@ -996,6 +1029,9 @@ private class FakeLocalDatabase {
         override suspend fun deleteById(id: String) {
             medicationsFlow.value = medicationsFlow.value.filterNot { it.id == id }
         }
+        override suspend fun deleteByPatientId(patientId: String) {
+            medicationsFlow.value = medicationsFlow.value.filterNot { it.patientId == patientId }
+        }
     }
 
     var doseUpsertAllCalls: Int = 0
@@ -1014,6 +1050,9 @@ private class FakeLocalDatabase {
             val updatedIds = doses.mapTo(HashSet()) { it.id }
             dosesFlow.value = dosesFlow.value.filterNot { it.id in updatedIds } + doses
         }
+        override suspend fun deleteByPatientId(patientId: String) {
+            dosesFlow.value = dosesFlow.value.filterNot { it.patientId == patientId }
+        }
     }
 
     val appointments = object : AppointmentDao {
@@ -1024,6 +1063,9 @@ private class FakeLocalDatabase {
         }
         override suspend fun deleteById(id: String) {
             appointmentsFlow.value = appointmentsFlow.value.filterNot { it.id == id }
+        }
+        override suspend fun deleteByPatientId(patientId: String) {
+            appointmentsFlow.value = appointmentsFlow.value.filterNot { it.patientId == patientId }
         }
     }
 
@@ -1036,6 +1078,9 @@ private class FakeLocalDatabase {
         override suspend fun deleteById(id: String) {
             bpFlow.value = bpFlow.value.filterNot { it.id == id }
         }
+        override suspend fun deleteByPatientId(patientId: String) {
+            bpFlow.value = bpFlow.value.filterNot { it.patientId == patientId }
+        }
     }
 
     val alerts = object : AlertDao {
@@ -1047,6 +1092,9 @@ private class FakeLocalDatabase {
         }
         override suspend fun markResolved(id: String) {
             alertsFlow.value = alertsFlow.value.map { if (it.id == id) it.copy(resolved = true) else it }
+        }
+        override suspend fun deleteByPatientId(patientId: String) {
+            alertsFlow.value = alertsFlow.value.filterNot { it.patientId == patientId }
         }
     }
 

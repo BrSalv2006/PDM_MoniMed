@@ -946,12 +946,15 @@ private class MoniMedSupabaseUploader(
 ) : MutationUploader {
 
     private val codeRandom = SecureRandom()
+    private val completedClientIds = HashSet<Int>()
 
     override suspend fun uploadMutations(onDatabase: PowerSyncDatabase) {
         val transaction = onDatabase.getNextCrudTransaction() ?: return
         for (entry in transaction.crud) {
+            if (entry.clientId in completedClientIds) continue
             try {
                 uploadCrudEntry(entry)
+                completedClientIds += entry.clientId
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -960,11 +963,13 @@ private class MoniMedSupabaseUploader(
                     (entry.table == "patients" || entry.table == "user_profiles") &&
                     retryWithFreshSixDigitCode(entry)
                 ) {
+                    completedClientIds += entry.clientId
                     continue
                 }
                 if (shouldDiscardCrudException(e)) {
                     val pgCode = (e as? PostgrestRestException)?.code
                     syncLogger.e(e) { "Fatal Postgres error ($pgCode) uploading $entry; skipping entry" }
+                    completedClientIds += entry.clientId
                     continue
                 }
                 syncLogger.w(e) { "Transient error uploading $entry; keeping transaction in ps_crud for retry" }
@@ -972,6 +977,7 @@ private class MoniMedSupabaseUploader(
             }
         }
         transaction.complete(null)
+        completedClientIds.clear()
     }
 
     private suspend fun retryWithFreshSixDigitCode(entry: CrudEntry): Boolean {
