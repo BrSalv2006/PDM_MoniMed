@@ -38,7 +38,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -55,7 +54,6 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
-import java.util.Locale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +80,7 @@ import pt.ubi.di.pdm.monimed.ui.state.BloodPressureUi
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.SosEmergencyBackground
+import java.util.Locale
 
 /** Safe system-bar + display-cutout insets preserving edge-to-edge backgrounds without double IME padding. */
 val moniMedSafeContentInsets: WindowInsets
@@ -808,7 +807,6 @@ fun BloodPressureDeleteDialog(
 }
 
 /** Shared 24-hour Material 3 time picker dialog with dial/keyboard toggle. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoniMedTimePickerDialog(
     title: String,

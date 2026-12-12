@@ -4,14 +4,12 @@ import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.app.ActivityCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,17 +30,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pt.ubi.di.pdm.monimed.R
-import pt.ubi.di.pdm.monimed.notifications.MedicationReminderScheduler as Reminders
 import pt.ubi.di.pdm.monimed.notifications.MedicationReminderScheduler.Delivery
 import pt.ubi.di.pdm.monimed.notifications.MoniMedMessagingService
 import pt.ubi.di.pdm.monimed.notifications.ReminderAccount
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
+import pt.ubi.di.pdm.monimed.notifications.MedicationReminderScheduler as Reminders
 
 /** Settings control for local medication dose reminders and Android channel/alarm diagnostics. */
 @Composable

@@ -946,7 +946,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `needsSessionRefreshForEpoch triggers refresh on RefreshFailure even without session`() {
         assertTrue(
-            pt.ubi.di.pdm.monimed.data.sync.needsSessionRefreshForEpoch(
+            needsSessionRefreshForEpoch(
                 isRefreshFailure = true,
                 expiresAtEpochSeconds = null,
                 nowEpochSeconds = 1_000L

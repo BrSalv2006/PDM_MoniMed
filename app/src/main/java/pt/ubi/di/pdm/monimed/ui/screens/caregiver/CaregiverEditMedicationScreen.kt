@@ -64,7 +64,6 @@ import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
-import java.util.Locale
 
 /**
  * Shared medication creation and editing form supporting multiple daily schedules.

@@ -355,16 +355,16 @@ object MedicationReminderScheduler {
             .setAutoCancel(true)
             .setContentIntent(openAppIntent)
 
-        for (med in untakenMeds) {
+        for ((id, patientId, name, dosage) in untakenMeds) {
             if (!canReceive(context, account)) return
             val title = context.getString(titleRes, slot)
-            val patientName = account.patients.first { it.id == med.patientId }.name
+            val patientName = account.patients.first { it.id == patientId }.name
             builder.setContentTitle(if (account.caregiver) "$patientName · $title" else title)
-            val body = context.getString(R.string.med_reminder_body, "${med.name} (${med.dosage})")
+            val body = context.getString(R.string.med_reminder_body, "$name ($dosage)")
             val notification = builder.setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .build()
-            manager.notify("$doseDate|$slot|${med.id}", 0, notification)
+            manager.notify("$doseDate|$slot|$id", 0, notification)
         }
         reminderLogger.i {
             val channel = manager.getNotificationChannel(CHANNEL_ID_REMINDER)

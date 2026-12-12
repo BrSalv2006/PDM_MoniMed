@@ -414,7 +414,7 @@ class MoniMedMappingTest {
         )
         val earlySlot = findCurrentDueMedicationSlot(
             listOf(lateMed),
-            java.time.LocalDateTime.of(2026, 12, 12, 0, 30)
+            LocalDateTime.of(2026, 12, 12, 0, 30)
         )
         assertEquals("23:30", earlySlot?.slot)
         assertEquals(LocalDate.of(2026, 12, 11), earlySlot?.scheduledAt?.toLocalDate())
@@ -422,7 +422,7 @@ class MoniMedMappingTest {
         val midnightMed = lateMed.copy(schedules = listOf("00:15"))
         val preMidnightSlot = findCurrentDueMedicationSlot(
             listOf(midnightMed),
-            java.time.LocalDateTime.of(2026, 12, 11, 23, 50)
+            LocalDateTime.of(2026, 12, 11, 23, 50)
         )
         assertEquals("00:15", preMidnightSlot?.slot)
         assertEquals(LocalDate.of(2026, 12, 12), preMidnightSlot?.scheduledAt?.toLocalDate())
@@ -461,7 +461,7 @@ class MoniMedMappingTest {
 
     @Test
     fun `MoniMedConverters toStringList handles malformed JSON safely`() {
-        val converters = pt.ubi.di.pdm.monimed.data.local.MoniMedConverters()
+        val converters = MoniMedConverters()
         assertEquals(emptyList<String>(), converters.toStringList("{invalid-json"))
         assertEquals(listOf("08:00", "20:00"), converters.toStringList("[\"08:00\",\"20:00\"]"))
     }

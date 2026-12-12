@@ -14,8 +14,8 @@ class FallDetectorTest {
             0L to 9.8f, 100L to 11.4f, 200L to 8.3f, 300L to 12.1f,
             400L to 9.5f, 500L to 10.6f, 600L to 9.8f, 1_500L to 9.81f, 3_000L to 9.81f
         )
-        for (sample in samples) {
-            assertFalse(detector.onAccelerometerSample(0.4f, 0.2f, sample.second, sample.first))
+        for ((first, second) in samples) {
+            assertFalse(detector.onAccelerometerSample(0.4f, 0.2f, second, first))
         }
     }
 

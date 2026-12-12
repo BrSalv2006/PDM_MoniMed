@@ -34,7 +34,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +74,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.time.Duration.Companion.seconds
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.data.sync.normalizePortuguesePhone
 import pt.ubi.di.pdm.monimed.ui.components.FullScreenIntentWarningCard
@@ -95,8 +93,9 @@ import pt.ubi.di.pdm.monimed.ui.state.findCurrentDueMedicationSlot
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 import pt.ubi.di.pdm.monimed.ui.viewmodel.CaregiverUnlockResult
-import java.time.LocalTime
 import java.time.LocalDateTime
+import java.time.LocalTime
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Accessible home screen shared by Dependent and Autonomous Patients.

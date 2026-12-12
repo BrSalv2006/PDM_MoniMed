@@ -33,6 +33,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import androidx.core.content.edit
 
 @Serializable
 internal data class StoredAuthSession(
@@ -110,9 +111,9 @@ class EncryptedSessionManager(
 
     private fun resetCorruptedKeystore() {
         appContext.getSharedPreferences(KEYSET_PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .commit()
+            .edit(commit = true) {
+				clear()
+			}
         try {
             val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             keyStore.deleteEntry(MASTER_KEY_ALIAS)

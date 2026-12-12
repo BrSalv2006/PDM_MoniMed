@@ -522,8 +522,8 @@ class MoniMedRepository(
         val localMedsById = localStore.medication.observeAll().first().associateBy { it.id }
         val existingDosesById = localStore.dose.observeByDate(doseDate).first().associateBy { it.id }
         val dosesToUpsert = buildList {
-            for (medUi in medications) {
-                val medEntity = localMedsById[medUi.id] ?: continue
+            for ((id) in medications) {
+                val medEntity = localMedsById[id] ?: continue
                 val doseId = DoseEntity.deterministicId(medEntity.id, doseDate, slot)
                 val existingDose = existingDosesById[doseId]
                 add(
