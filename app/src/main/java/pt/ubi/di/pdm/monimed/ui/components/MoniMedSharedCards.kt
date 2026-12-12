@@ -420,7 +420,7 @@ fun MedicationDoseToggleControls(
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(56.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.CheckCircle,
@@ -452,7 +452,7 @@ fun MedicationDoseToggleControls(
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .height(56.dp)
             ) {
                 Text(
                     text = buttonLabel,

@@ -16,12 +16,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,9 +30,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -59,10 +64,49 @@ fun PatientMedicationsScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     onAddMedication: (() -> Unit)? = null,
-    onEditMedication: ((MedicationUi) -> Unit)? = null
+    onEditMedication: ((MedicationUi) -> Unit)? = null,
+    onDeleteMedication: ((String) -> Unit)? = null
 ) {
     val statusColors = LocalMoniMedStatusColors.current
     val activeMedications = remember(medications) { medications.filter { it.isActive } }
+    var pendingDeleteMedication by remember { mutableStateOf<MedicationUi?>(null) }
+
+    pendingDeleteMedication?.let { medToDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteMedication = null },
+            title = { Text(text = stringResource(R.string.medication_delete_dialog_title)) },
+            text = {
+                Text(
+                    text = stringResource(R.string.medication_delete_dialog_body, medToDelete.name),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteMedication = null
+                        onDeleteMedication?.invoke(medToDelete.id)
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_delete),
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteMedication = null }) {
+                    Text(
+                        text = stringResource(R.string.action_cancel),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        )
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -202,6 +246,15 @@ fun PatientMedicationsScreen(
                                         Icon(
                                             imageVector = Icons.Default.Edit,
                                             contentDescription = stringResource(R.string.action_edit)
+                                        )
+                                    }
+                                }
+                                if (onDeleteMedication != null) {
+                                    IconButton(onClick = { pendingDeleteMedication = med }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = stringResource(R.string.action_delete),
+                                            tint = MaterialTheme.colorScheme.error
                                         )
                                     }
                                 }

@@ -633,7 +633,7 @@ fun PatientHomeScreen(
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
+                                .height(56.dp)
                         ) {
                             Text(
                                 text = stringResource(R.string.patient_confirm_dose_now),

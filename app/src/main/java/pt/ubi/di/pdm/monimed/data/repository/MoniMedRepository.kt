@@ -733,9 +733,13 @@ class MoniMedRepository(
     }
 
     private suspend fun dispatchAlertWithBackgroundFallback(alert: AlertEntity) {
-        val delivered = backend.dispatchAlertImmediate(alert)
-        if (!delivered) {
-            backend.enqueueBackgroundAlertFlush()
+        var delivered = false
+        try {
+            delivered = backend.dispatchAlertImmediate(alert)
+        } finally {
+            if (!delivered) {
+                backend.enqueueBackgroundAlertFlush()
+            }
         }
     }
 

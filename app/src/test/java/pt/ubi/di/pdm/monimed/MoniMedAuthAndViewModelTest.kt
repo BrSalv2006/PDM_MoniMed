@@ -25,6 +25,7 @@ import io.ktor.util.date.GMTDate
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -479,6 +480,31 @@ class MoniMedAuthAndViewModelTest {
 
             repo.deleteBloodPressure(savedRecords.first().id)
             assertTrue(repo.observeBloodPressureRecords().first().isEmpty())
+        }
+
+    @Test
+    fun `repository sendMissedDoseAlert schedules background flush when immediate dispatch is cancelled`() =
+        runTest(testDispatcher) {
+            val fakeDb = FakeLocalDatabase()
+            val fakeBackend = FakeMoniMedBackend(fakeDb)
+            fakeBackend.dispatchAlertError = CancellationException("alarm timeout")
+            val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+
+            var threwCancellation = false
+            try {
+                repo.sendMissedDoseAlert(
+                    alertId = "missed-1",
+                    patientId = "pat-1",
+                    title = "Dose em atraso",
+                    description = "Sr. Manuel não confirmou",
+                    timeLabel = "Hoje, 10:00"
+                )
+            } catch (_: CancellationException) {
+                threwCancellation = true
+            }
+
+            assertTrue(threwCancellation)
+            assertEquals(1, fakeBackend.enqueueBackgroundFlushCalls)
         }
 
     @Test
@@ -1067,6 +1093,7 @@ private class FakeMoniMedBackend(
     var expectedCaregiverCode: String? = null
     var verifyCodeError: Throwable? = null
     var dispatchAlertShouldSucceed: Boolean = true
+    var dispatchAlertError: Throwable? = null
     var enqueueBackgroundFlushCalls: Int = 0
     var fallbackCoordinatesToReturn: GeoCoordinates? = null
     val dispatchedAlerts = mutableListOf<AlertEntity>()
@@ -1135,6 +1162,7 @@ private class FakeMoniMedBackend(
     override suspend fun fetchFcmTokenOrNull(): String? = null
     override suspend fun dispatchAlertImmediate(alert: AlertEntity): Boolean {
         dispatchedAlerts += alert
+        dispatchAlertError?.let { throw it }
         return dispatchAlertShouldSucceed
     }
     override fun enqueueBackgroundAlertFlush() {

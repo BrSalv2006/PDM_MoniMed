@@ -607,6 +607,11 @@ fun MoniMedApp(
                             } else {
                                 null
                             },
+                            onDeleteMedication = if (isAutonomous) {
+                                viewModel::deleteMedication
+                            } else {
+                                null
+                            },
                             onOpenSos = { patientBackStack.pushUnique(PatientRoute.Sos) },
                             onNavigateBack = ::popPatientRoute
                         )

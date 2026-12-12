@@ -975,31 +975,46 @@ private class MoniMedSupabaseUploader(
     }
 
     private suspend fun retryWithFreshSixDigitCode(entry: CrudEntry): Boolean {
-        val freshCode = (100_000 + codeRandom.nextInt(900_000)).toString()
         val codeField = if (entry.table == "patients") "patient_code" else "caregiver_code"
-        val data = buildMap {
-            put("id", JsonPrimitive(entry.id))
-            entry.opData?.jsonValues?.let { putAll(it) }
-            put(codeField, JsonPrimitive(freshCode))
-        }
-        return try {
-            supabaseClient.from(entry.table).upsert(data)
-            if (entry.table == "patients") {
-                roomDb.patientDao().getById(entry.id)?.let {
-                    roomDb.patientDao().upsert(it.copy(patientCode = freshCode))
-                }
-            } else {
-                roomDb.userProfileDao().getById(entry.id)?.let {
-                    roomDb.userProfileDao().upsert(it.copy(caregiverCode = freshCode))
-                }
+        for (attempt in 1..MAX_CODE_RETRY_ATTEMPTS) {
+            val freshCode = (100_000 + codeRandom.nextInt(900_000)).toString()
+            val data = buildMap {
+                put("id", JsonPrimitive(entry.id))
+                entry.opData?.jsonValues?.let { putAll(it) }
+                put(codeField, JsonPrimitive(freshCode))
             }
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            syncLogger.w(e) { "Retry with regenerated $codeField failed for ${entry.id}" }
-            false
+            try {
+                supabaseClient.from(entry.table).upsert(data)
+                if (entry.table == "patients") {
+                    roomDb.patientDao().getById(entry.id)?.let {
+                        roomDb.patientDao().upsert(it.copy(patientCode = freshCode))
+                    }
+                } else {
+                    roomDb.userProfileDao().getById(entry.id)?.let {
+                        roomDb.userProfileDao().upsert(it.copy(caregiverCode = freshCode))
+                    }
+                }
+                return true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is PostgrestRestException && e.code == "23505" && attempt < MAX_CODE_RETRY_ATTEMPTS) {
+                    syncLogger.w(e) { "Code collision on retry $attempt for ${entry.id}; regenerating $codeField" }
+                    continue
+                }
+                if (!shouldDiscardCrudException(e)) {
+                    syncLogger.w(e) { "Transient error retrying $codeField for ${entry.id}; keeping in ps_crud" }
+                    throw e
+                }
+                syncLogger.w(e) { "Fatal error retrying $codeField for ${entry.id}" }
+                return false
+            }
         }
+        return false
+    }
+
+    private companion object {
+        const val MAX_CODE_RETRY_ATTEMPTS = 2
     }
 
     private suspend fun uploadCrudEntry(entry: CrudEntry) {
