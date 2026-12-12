@@ -127,9 +127,8 @@ internal fun MedicationNotificationSettings(
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            val label = if (account.dependent) R.string.med_notification_title else R.string.notifications_title
             Text(
-                text = stringResource(label),
+                text = stringResource(R.string.notifications_title),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f)
             )

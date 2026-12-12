@@ -11,4 +11,4 @@ streams:
       - SELECT doses.* FROM doses INNER JOIN patients p ON doses.patient_id = p.id WHERE p.caregiver_id = auth.user_id() OR p.patient_auth_id = auth.user_id()
       - SELECT appointments.* FROM appointments INNER JOIN patients p ON appointments.patient_id = p.id WHERE p.caregiver_id = auth.user_id() OR p.patient_auth_id = auth.user_id()
       - SELECT blood_pressure_records.* FROM blood_pressure_records INNER JOIN patients p ON blood_pressure_records.patient_id = p.id WHERE p.caregiver_id = auth.user_id() OR p.patient_auth_id = auth.user_id()
-      - SELECT alerts.* FROM alerts INNER JOIN patients p ON alerts.patient_id = p.id WHERE p.caregiver_id = auth.user_id() OR p.patient_auth_id = auth.user_id()
+      - SELECT alerts.* FROM alerts INNER JOIN patients p ON alerts.patient_id = p.id WHERE p.caregiver_id = auth.user_id() AND alerts.resolved = false

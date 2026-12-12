@@ -981,6 +981,54 @@ class MoniMedAuthAndViewModelTest {
         )
     }
 
+    @Test
+    fun `uploadCrudEntriesWithRetry skips fatal entry while preserving sibling entries and completedClientIds`() =
+        runTest(testDispatcher) {
+            val response = stubHttpResponse()
+            val completed = HashSet<Int>()
+            val uploaded = mutableListOf<Int>()
+            val logger = co.touchlab.kermit.Logger.withTag("TestUploader")
+
+            var shouldFailTransient = true
+            var threwTransient = false
+            try {
+                pt.ubi.di.pdm.monimed.data.sync.uploadCrudEntriesWithRetry(
+                    entries = listOf(1, 2, 3),
+                    clientIdOf = { it },
+                    isCodePutOf = { false },
+                    completedClientIds = completed,
+                    syncLogger = logger,
+                    uploadEntry = { id ->
+                        when {
+                            id == 1 -> throw PostgrestRestException("fk", null, null, "23503", response)
+                            id == 3 && shouldFailTransient -> throw IOException("offline")
+                            else -> uploaded += id
+                        }
+                    },
+                    onUniqueCodeCollision = { false }
+                )
+            } catch (_: IOException) {
+                threwTransient = true
+            }
+
+            assertTrue(threwTransient)
+            assertEquals(listOf(2), uploaded)
+            assertEquals(setOf(1, 2), completed)
+
+            shouldFailTransient = false
+            pt.ubi.di.pdm.monimed.data.sync.uploadCrudEntriesWithRetry(
+                entries = listOf(1, 2, 3),
+                clientIdOf = { it },
+                isCodePutOf = { false },
+                completedClientIds = completed,
+                syncLogger = logger,
+                uploadEntry = { id -> uploaded += id },
+                onUniqueCodeCollision = { false }
+            )
+            assertEquals(listOf(2, 3), uploaded)
+            assertEquals(setOf(1, 2, 3), completed)
+        }
+
     private fun TestScope.launchCollecting(flow: Flow<*>) = backgroundScope.launch {
         flow.collect()
     }

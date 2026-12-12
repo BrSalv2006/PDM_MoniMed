@@ -912,6 +912,44 @@ internal fun isFatalPostgresError(code: String?): Boolean {
 internal fun shouldDiscardCrudException(throwable: Throwable): Boolean =
     throwable is PostgrestRestException && isFatalPostgresError(throwable.code)
 
+internal suspend fun <T> uploadCrudEntriesWithRetry(
+    entries: List<T>,
+    clientIdOf: (T) -> Int,
+    isCodePutOf: (T) -> Boolean,
+    completedClientIds: MutableSet<Int>,
+    syncLogger: Logger,
+    uploadEntry: suspend (T) -> Unit,
+    onUniqueCodeCollision: suspend (T) -> Boolean
+) {
+    for (entry in entries) {
+        val clientId = clientIdOf(entry)
+        if (clientId in completedClientIds) continue
+        try {
+            uploadEntry(entry)
+            completedClientIds += clientId
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is PostgrestRestException &&
+                e.code == "23505" &&
+                isCodePutOf(entry) &&
+                onUniqueCodeCollision(entry)
+            ) {
+                completedClientIds += clientId
+                continue
+            }
+            if (shouldDiscardCrudException(e)) {
+                val pgCode = (e as? PostgrestRestException)?.code
+                syncLogger.e(e) { "Fatal Postgres error ($pgCode) uploading $entry; skipping entry" }
+                completedClientIds += clientId
+                continue
+            }
+            syncLogger.w(e) { "Transient error uploading $entry; keeping transaction in ps_crud for retry" }
+            throw e
+        }
+    }
+}
+
 private class MoniMedSupabaseUploader(
     private val supabaseClient: SupabaseClient,
     private val roomDb: MoniMedDatabase,
@@ -923,32 +961,15 @@ private class MoniMedSupabaseUploader(
 
     override suspend fun uploadMutations(onDatabase: PowerSyncDatabase) {
         val transaction = onDatabase.getNextCrudTransaction() ?: return
-        for (entry in transaction.crud) {
-            if (entry.clientId in completedClientIds) continue
-            try {
-                uploadCrudEntry(entry)
-                completedClientIds += entry.clientId
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (e is PostgrestRestException && e.code == "23505" &&
-                    entry.op == UpdateType.PUT &&
-                    (entry.table == "patients" || entry.table == "user_profiles") &&
-                    retryWithFreshSixDigitCode(entry)
-                ) {
-                    completedClientIds += entry.clientId
-                    continue
-                }
-                if (shouldDiscardCrudException(e)) {
-                    val pgCode = (e as? PostgrestRestException)?.code
-                    syncLogger.e(e) { "Fatal Postgres error ($pgCode) uploading $entry; skipping entry" }
-                    completedClientIds += entry.clientId
-                    continue
-                }
-                syncLogger.w(e) { "Transient error uploading $entry; keeping transaction in ps_crud for retry" }
-                throw e
-            }
-        }
+        uploadCrudEntriesWithRetry(
+            entries = transaction.crud,
+            clientIdOf = { it.clientId },
+            isCodePutOf = { it.op == UpdateType.PUT && (it.table == "patients" || it.table == "user_profiles") },
+            completedClientIds = completedClientIds,
+            syncLogger = syncLogger,
+            uploadEntry = ::uploadCrudEntry,
+            onUniqueCodeCollision = ::retryWithFreshSixDigitCode
+        )
         transaction.complete(null)
         completedClientIds.clear()
     }

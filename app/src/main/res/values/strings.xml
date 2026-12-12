@@ -380,7 +380,6 @@
     <string name="notifications_title">Notificações</string>
     <string name="med_notification_silent">O canal de lembretes está sem som. Pode escolher um som nas definições do Android.</string>
     <string name="med_missed_blocked">Avisos de tomas em falta bloqueados. Abrir definições</string>
-    <string name="med_notification_title">Notificações de medicação</string>
     <string name="med_notification_blocked">O Android está a bloquear os lembretes de medicação.</string>
     <string name="med_notification_settings">Abrir definições de notificações</string>
     <string name="med_notification_delay">Sem autorização para alarmes exatos, os lembretes podem chegar com atraso.</string>

@@ -502,6 +502,11 @@ begin
     raise exception 'Código inválido ou indisponível.';
   end if;
 
+  delete from public.link_attempts
+   where blocked_until is not null and blocked_until <= now();
+  delete from public.link_code_attempts
+   where blocked_until is not null and blocked_until <= now();
+
   select blocked_until into v_user_blocked_until
     from public.link_attempts
    where user_id = v_uid;
@@ -666,6 +671,9 @@ begin
   if v_uid is null then
     raise exception 'Sessão Supabase necessária.';
   end if;
+
+  delete from public.link_attempts
+   where blocked_until is not null and blocked_until <= now();
 
   select blocked_until into v_user_blocked_until
     from public.link_attempts

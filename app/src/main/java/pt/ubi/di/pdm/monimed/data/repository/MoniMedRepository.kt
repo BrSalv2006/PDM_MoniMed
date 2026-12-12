@@ -1,5 +1,7 @@
 package pt.ubi.di.pdm.monimed.data.repository
 
+import androidx.room3.immediateTransaction
+import androidx.room3.useWriterConnection
 import co.touchlab.kermit.Logger
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.CancellationException
@@ -65,7 +67,8 @@ data class MoniMedLocalStore(
     val dose: DoseDao,
     val appointment: AppointmentDao,
     val bloodPressure: BloodPressureDao,
-    val alert: AlertDao
+    val alert: AlertDao,
+    val runInTransaction: suspend (suspend () -> Unit) -> Unit = { block -> block() }
 ) {
     constructor(db: MoniMedDatabase) : this(
         userProfile = db.userProfileDao(),
@@ -74,7 +77,12 @@ data class MoniMedLocalStore(
         dose = db.doseDao(),
         appointment = db.appointmentDao(),
         bloodPressure = db.bloodPressureDao(),
-        alert = db.alertDao()
+        alert = db.alertDao(),
+        runInTransaction = { block ->
+            db.useWriterConnection { transactor ->
+                transactor.immediateTransaction { block() }
+            }
+        }
     )
 }
 
@@ -455,12 +463,14 @@ class MoniMedRepository(
     }
 
     override suspend fun deletePatient(id: String) {
-        localStore.dose.deleteByPatientId(id)
-        localStore.medication.deleteByPatientId(id)
-        localStore.appointment.deleteByPatientId(id)
-        localStore.bloodPressure.deleteByPatientId(id)
-        localStore.alert.deleteByPatientId(id)
-        localStore.patient.deleteById(id)
+        localStore.runInTransaction {
+            localStore.dose.deleteByPatientId(id)
+            localStore.medication.deleteByPatientId(id)
+            localStore.appointment.deleteByPatientId(id)
+            localStore.bloodPressure.deleteByPatientId(id)
+            localStore.alert.deleteByPatientId(id)
+            localStore.patient.deleteById(id)
+        }
     }
 
     override suspend fun saveMedication(
