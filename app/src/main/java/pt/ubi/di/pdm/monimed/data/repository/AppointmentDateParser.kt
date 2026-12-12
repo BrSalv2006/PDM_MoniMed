@@ -29,8 +29,8 @@ internal fun parseDateSortKey(date: String): String =
 private val APPOINTMENT_TIME = Regex("""([01]?[0-9]|2[0-3]):([0-5][0-9])""")
 
 internal fun parseAppointmentTime(rawTime: String): LocalTime? {
-    val (hour, minute) = APPOINTMENT_TIME.matchEntire(rawTime.trim())?.destructured ?: return null
-    return LocalTime.of(hour.toInt(), minute.toInt())
+    val match = APPOINTMENT_TIME.matchEntire(rawTime.trim()) ?: return null
+    return LocalTime.of(match.groupValues[1].toInt(), match.groupValues[2].toInt())
 }
 
 internal fun parseAppointmentDateMillisOrToday(

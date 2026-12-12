@@ -3,10 +3,13 @@ package pt.ubi.di.pdm.monimed.data.repository
 import co.touchlab.kermit.Logger
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import pt.ubi.di.pdm.monimed.data.local.AlertDao
@@ -79,16 +82,6 @@ data class MoniMedLocalStore(
         bloodPressure = db.bloodPressureDao(),
         alert = db.alertDao()
     )
-
-    suspend fun clearAll() {
-        dose.deleteAll()
-        medication.deleteAll()
-        appointment.deleteAll()
-        bloodPressure.deleteAll()
-        alert.deleteAll()
-        patient.deleteAll()
-        userProfile.deleteAll()
-    }
 }
 
 /**
@@ -217,14 +210,7 @@ class MoniMedRepository(
     constructor(
         syncManager: MoniMedSyncManager,
         formatSosAlert: (senderName: String, timeNow: String) -> SosAlertText,
-        formatBpCrisisAlert: (patientName: String, systolic: Int, diastolic: Int, timeNow: String) -> SosAlertText =
-            { patientName, systolic, diastolic, timeNow ->
-                SosAlertText(
-                    title = "Crise hipertensiva ($systolic/$diastolic mmHg)",
-                    description = "$patientName registou $systolic/$diastolic mmHg",
-                    timeLabel = timeNow
-                )
-            }
+        formatBpCrisisAlert: (patientName: String, systolic: Int, diastolic: Int, timeNow: String) -> SosAlertText
     ) : this(
         localStore = MoniMedLocalStore(syncManager.roomDb),
         backend = syncManager,
@@ -332,7 +318,6 @@ class MoniMedRepository(
             (existingProfile == null && hasLeftoverPatients)
         ) {
             backend.clearLocalDatabase()
-            localStore.clearAll()
         }
         if (remoteProfile != null) {
             val isAccountAutonomous = remoteProfile.profileType == "AUTONOMOUS"
@@ -340,7 +325,7 @@ class MoniMedRepository(
                 backend.signOut()
                 throw AccountRoleMismatchException(isAccountAutonomous = isAccountAutonomous)
             }
-            localStore.userProfile.upsert(remoteProfile)
+            backend.seedProfileWithoutCrud(remoteProfile)
             if (isAutonomous && !backend.hasRemotePatient(user.id)) {
                 ensureSelfPatient(user.id, remoteProfile.name, remoteProfile.phone, remoteProfile.fallDetectionEnabled)
             }
@@ -371,20 +356,19 @@ class MoniMedRepository(
         val hasLocalPatients = localStore.patient.observeAll().first().isNotEmpty()
         if (hasLocalProfile || hasLocalPatients) {
             backend.clearLocalDatabase()
-            localStore.clearAll()
         }
         return backend.linkPatientWithCode(code)
     }
 
     override suspend fun verifyCaregiverPin(code: String): Boolean {
         val cleanCode = code.trim()
-        if (cleanCode.length != 6 || !cleanCode.all { it.isDigit() }) {
-            return false
-        }
-        return backend.verifyCaregiverCode(cleanCode)
+        return cleanCode.length == 6 &&
+            cleanCode.all { it.isDigit() } &&
+            backend.verifyCaregiverCode(cleanCode)
     }
 
     override suspend fun syncFcmTokenIfCaregiver(explicitToken: String?) {
+        backend.ensureSessionReadyForBackground()
         val user = backend.currentUserOrNull() ?: return
         if (user.isAnonymous) return
         val token = explicitToken ?: backend.fetchFcmTokenOrNull() ?: return
@@ -404,7 +388,7 @@ class MoniMedRepository(
     override suspend fun signOut() {
         val currentUser = backend.currentUserOrNull()
         if (currentUser != null && !currentUser.isAnonymous) {
-            withTimeoutOrNull(REMOTE_LOGOUT_CLEANUP_TIMEOUT_MS) {
+            withTimeoutOrNull(REMOTE_LOGOUT_CLEANUP_TIMEOUT) {
                 backend.clearRemoteFcmToken(currentUser.id)
             }
         }
@@ -412,9 +396,9 @@ class MoniMedRepository(
             backend.signOut()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            repoLogger.w(e) { "Backend signOut failed" }
         }
-        localStore.clearAll()
     }
 
     override suspend fun saveSettings(fallDetectionEnabled: Boolean) {
@@ -442,15 +426,7 @@ class MoniMedRepository(
     override suspend fun updatePatientFallDetection(fallDetectionEnabled: Boolean) {
         val profile = localStore.userProfile.observeCurrentProfile().first() ?: return
         if (profile.profileType != "AUTONOMOUS") return
-        if (profile.fallDetectionEnabled != fallDetectionEnabled) {
-            localStore.userProfile.upsert(profile.copy(fallDetectionEnabled = fallDetectionEnabled))
-        }
-        val currentPatients = localStore.patient.observeAll().first()
-        for (patient in currentPatients) {
-            if (patient.fallDetectionEnabled != fallDetectionEnabled) {
-                localStore.patient.upsert(patient.copy(fallDetectionEnabled = fallDetectionEnabled))
-            }
-        }
+        saveSettings(fallDetectionEnabled)
     }
 
     override suspend fun savePatient(id: String?, name: String, age: Int, address: String, phone: String) {
@@ -544,11 +520,12 @@ class MoniMedRepository(
     ) {
         val nowIso = Instant.now().toString()
         val localMedsById = localStore.medication.observeAll().first().associateBy { it.id }
+        val existingDosesById = localStore.dose.observeByDate(doseDate).first().associateBy { it.id }
         val dosesToUpsert = buildList {
             for (medUi in medications) {
                 val medEntity = localMedsById[medUi.id] ?: continue
                 val doseId = DoseEntity.deterministicId(medEntity.id, doseDate, slot)
-                val existingDose = localStore.dose.getById(doseId)
+                val existingDose = existingDosesById[doseId]
                 add(
                     DoseEntity(
                         id = doseId,
@@ -661,14 +638,14 @@ class MoniMedRepository(
             if (isDependentRecorder) {
                 val patientName = localStore.patient.getById(patientId)?.name?.ifBlank { null } ?: "Utente"
                 val timeNow = LocalDateTime.now().format(SOS_TIME_FORMATTER)
-                val formatted = formatBpCrisisAlert(patientName, systolic, diastolic, timeNow)
+                val (title, description, timeLabel) = formatBpCrisisAlert(patientName, systolic, diastolic, timeNow)
                 val alert = AlertEntity(
                     id = UUID.randomUUID().toString(),
                     patientId = patientId,
                     type = AlertType.BP_CRISIS.name,
-                    title = formatted.title,
-                    description = formatted.description,
-                    timeLabel = formatted.timeLabel,
+                    title = title,
+                    description = description,
+                    timeLabel = timeLabel,
                     resolved = false,
                     createdAt = Instant.now().toString()
                 )
@@ -696,14 +673,14 @@ class MoniMedRepository(
             null
         }
         val timeNow = LocalDateTime.now().format(SOS_TIME_FORMATTER)
-        val formatted = formatSosAlert(senderName, timeNow)
+        val (title, description, timeLabel) = formatSosAlert(senderName, timeNow)
         val alert = AlertEntity(
             id = UUID.randomUUID().toString(),
             patientId = patientId,
             type = AlertType.SOS.name,
-            title = formatted.title,
-            description = formatted.description,
-            timeLabel = formatted.timeLabel,
+            title = title,
+            description = description,
+            timeLabel = timeLabel,
             latitude = latitude ?: fallbackCoords?.latitude,
             longitude = longitude ?: fallbackCoords?.longitude,
             resolved = false,
@@ -736,7 +713,7 @@ class MoniMedRepository(
     }
 
     override suspend fun flushPendingAlertsAndSync(): Boolean {
-        startSyncIfConfigured(forceReconnect = true)
+        startSyncIfConfigured(forceReconnect = false)
         val urgentAlerts = localStore.alert.getUnresolved().filter { alert ->
             alert.type == AlertType.SOS.name ||
                 alert.type == AlertType.BP_CRISIS.name ||
@@ -748,12 +725,16 @@ class MoniMedRepository(
                 allDispatched = false
             }
         }
+        val deadline = System.currentTimeMillis() + SYNC_QUEUE_WAIT_TIMEOUT.inWholeMilliseconds
+        while (System.currentTimeMillis() < deadline && backend.hasPendingUploads()) {
+            delay(250.milliseconds)
+        }
         return allDispatched && !backend.hasPendingUploads()
     }
 
     private suspend fun dispatchAlertWithBackgroundFallback(alert: AlertEntity) {
         val delivered = backend.dispatchAlertImmediate(alert)
-        if (!delivered || backend.hasPendingUploads()) {
+        if (!delivered) {
             backend.enqueueBackgroundAlertFlush()
         }
     }
@@ -761,10 +742,6 @@ class MoniMedRepository(
     override suspend fun resolveAlert(alertId: String) {
         if (alertId.isBlank()) return
         localStore.alert.markResolved(alertId)
-    }
-
-    fun close() {
-        backend.close()
     }
 
     private suspend fun createInitialProfile(
@@ -825,7 +802,8 @@ class MoniMedRepository(
         val SOS_TIME_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
         const val DEFAULT_DOSE_SLOT = "08:00"
-        const val REMOTE_LOGOUT_CLEANUP_TIMEOUT_MS = 1_500L
+        val REMOTE_LOGOUT_CLEANUP_TIMEOUT = 1_500.milliseconds
+        val SYNC_QUEUE_WAIT_TIMEOUT = 5.seconds
     }
 }
 

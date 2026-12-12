@@ -6,7 +6,6 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +28,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Schedule
@@ -50,7 +50,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTimePickerState
+import java.util.Locale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,7 +87,6 @@ import pt.ubi.di.pdm.monimed.ui.theme.SosEmergencyBackground
 val moniMedSafeContentInsets: WindowInsets
     @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
 
-@OptIn(ExperimentalMaterial3Api::class)
 val moniMedTopBarInsets: WindowInsets
     @Composable get() = TopAppBarDefaults.windowInsets.union(
         WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
@@ -350,13 +354,11 @@ fun BloodPressureCrisisDialog(
 }
 
 /** Shared schedule-slot toggle chips + primary mark/undo button reused across Patient & Caregiver screens. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MedicationDoseToggleControls(
     medication: MedicationUi,
     onToggleTaken: (MedicationUi, slot: String?) -> Unit,
-    modifier: Modifier = Modifier,
-    showPrimaryButton: Boolean = true
+    modifier: Modifier = Modifier
 ) {
     val statusColors = LocalMoniMedStatusColors.current
     Column(modifier = modifier.fillMaxWidth()) {
@@ -407,62 +409,58 @@ fun MedicationDoseToggleControls(
                     )
                 }
             }
-            if (showPrimaryButton) {
-                Spacer(modifier = Modifier.height(10.dp))
-            }
+            Spacer(modifier = Modifier.height(10.dp))
         }
 
-        if (showPrimaryButton) {
-            val nextPendingSlot = medication.schedules.firstOrNull { it !in medication.takenSlotsToday }
-            if (medication.takenToday) {
-                val undoSlot = medication.schedules.lastOrNull()
-                OutlinedButton(
-                    onClick = { onToggleTaken(medication, undoSlot) },
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = statusColors.success
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.patient_meds_taken_undo),
-                        color = statusColors.success,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+        val nextPendingSlot = medication.schedules.firstOrNull { it !in medication.takenSlotsToday }
+        if (medication.takenToday) {
+            val undoSlot = medication.schedules.lastOrNull()
+            OutlinedButton(
+                onClick = { onToggleTaken(medication, undoSlot) },
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = statusColors.success
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.patient_meds_taken_undo),
+                    color = statusColors.success,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        } else {
+            val buttonLabel = if (nextPendingSlot != null) {
+                stringResource(R.string.patient_meds_mark_slot_taken, nextPendingSlot)
             } else {
-                val buttonLabel = if (nextPendingSlot != null) {
-                    stringResource(R.string.patient_meds_mark_slot_taken, nextPendingSlot)
-                } else {
-                    stringResource(R.string.patient_meds_mark_taken)
-                }
-                Button(
-                    onClick = { onToggleTaken(medication, nextPendingSlot) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                ) {
-                    Text(
-                        text = buttonLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                stringResource(R.string.patient_meds_mark_taken)
+            }
+            Button(
+                onClick = { onToggleTaken(medication, nextPendingSlot) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+            ) {
+                Text(
+                    text = buttonLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -755,5 +753,114 @@ fun AuthMessageBanners(
             textAlign = TextAlign.Center,
             modifier = modifier.fillMaxWidth()
         )
+    }
+}
+
+/** Shared blood pressure deletion confirmation dialog used across Caregiver and Autonomous history screens. */
+@Composable
+fun BloodPressureDeleteDialog(
+    record: BloodPressureUi,
+    onConfirmDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.bp_delete_dialog_title),
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(
+                    R.string.bp_delete_dialog_body,
+                    record.systolic,
+                    record.diastolic
+                )
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
+            ) {
+                Text(
+                    text = stringResource(R.string.action_delete),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text(
+                    text = stringResource(R.string.action_cancel),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    )
+}
+
+/** Shared 24-hour Material 3 time picker dialog with dial/keyboard toggle. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MoniMedTimePickerDialog(
+    title: String,
+    confirmText: String,
+    initialHour: Int,
+    initialMinute: Int,
+    onConfirm: (formattedTime: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val timePickerState = rememberTimePickerState(
+        initialHour = initialHour,
+        initialMinute = initialMinute,
+        is24Hour = true
+    )
+    var showDial by remember { mutableStateOf(true) }
+    TimePickerDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        modeToggleButton = {
+            IconButton(onClick = { showDial = !showDial }) {
+                Icon(
+                    imageVector = if (showDial) Icons.Default.Keyboard else Icons.Default.Schedule,
+                    contentDescription = stringResource(R.string.appointment_form_time_mode_toggle_cd)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirm(
+                        String.format(
+                            Locale.ROOT,
+                            "%02d:%02d",
+                            timePickerState.hour,
+                            timePickerState.minute
+                        )
+                    )
+                }
+            ) {
+                Text(confirmText)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+    ) {
+        if (showDial) {
+            TimePicker(state = timePickerState)
+        } else {
+            TimeInput(state = timePickerState)
+        }
     }
 }

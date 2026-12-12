@@ -78,6 +78,18 @@ fun classifyBloodPressure(systolic: Int, diastolic: Int): BloodPressureStatus = 
     else -> BloodPressureStatus.NORMAL
 }
 
+data class BloodPressureReading(
+    val systolic: Int,
+    val diastolic: Int
+)
+
+fun isValidBloodPressureReading(systolic: Int?, diastolic: Int?): Boolean =
+    systolic != null &&
+        diastolic != null &&
+        systolic in 40..280 &&
+        diastolic in 30..200 &&
+        systolic > diastolic
+
 data class BloodPressureUi(
     val id: String,
     val patientId: String,

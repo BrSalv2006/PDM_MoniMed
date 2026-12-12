@@ -14,8 +14,8 @@ class FallDetectorTest {
             0L to 9.8f, 100L to 11.4f, 200L to 8.3f, 300L to 12.1f,
             400L to 9.5f, 500L to 10.6f, 600L to 9.8f, 1_500L to 9.81f, 3_000L to 9.81f
         )
-        for ((t, z) in samples) {
-            assertFalse(detector.onAccelerometerSample(0.4f, 0.2f, z, t))
+        for (sample in samples) {
+            assertFalse(detector.onAccelerometerSample(0.4f, 0.2f, sample.second, sample.first))
         }
     }
 
@@ -92,6 +92,31 @@ class FallDetectorTest {
         assertFalse(detector.onAccelerometerSample(0f, 0f, 15.0f, 2_100L))
         // Subsequent stillness should not fire without a new impact
         assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 2_150L))
+        assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 5_000L))
+    }
+
+    @Test
+    fun `direct high-G impact without prior free fall triggers once and detects again after cooldown`() {
+        val detector = FallDetector()
+        // Direct impact >= 30.0 m/s^2 without free-fall phase
+        assertFalse(detector.onAccelerometerSample(0f, 0f, 31.0f, 1_000L))
+        assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 1_650L))
+        assertTrue(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 3_600L))
+
+        // After 30s cooldown expires (3_600 + 30_000 = 33_600), a new fall can trigger again
+        assertFalse(detector.onAccelerometerSample(0.2f, 0.2f, 2.0f, 35_000L))
+        assertFalse(detector.onAccelerometerSample(12.0f, 18.0f, 18.0f, 35_250L))
+        assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 35_900L))
+        assertTrue(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 37_800L))
+    }
+
+    @Test
+    fun `expired free-fall window longer than 700ms does not trigger on moderate cushioned impact`() {
+        val detector = FallDetector()
+        assertFalse(detector.onAccelerometerSample(0.2f, 0.2f, 3.0f, 1_000L))
+        // 800ms later: free-fall expired, so 23.0 m/s^2 stays below directImpactThresholdMs2 (30.0)
+        assertFalse(detector.onAccelerometerSample(0f, 0f, 23.0f, 1_800L))
+        assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 2_500L))
         assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 5_000L))
     }
 }

@@ -56,7 +56,6 @@ import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 /**
  * Medication detail screen for caregivers showing stock, schedules, and edit/delete actions.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaregiverMedicationDetailScreen(
     medication: MedicationUi,

@@ -58,7 +58,6 @@ import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 /**
  * 6-digit SMS OTP verification screen for passwordless phone login and registration.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OtpVerificationScreen(
     phoneE164: String,

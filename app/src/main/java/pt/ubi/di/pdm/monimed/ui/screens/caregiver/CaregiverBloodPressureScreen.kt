@@ -37,16 +37,19 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.ui.components.BloodPressureCrisisDialog
+import pt.ubi.di.pdm.monimed.ui.components.BloodPressureDeleteDialog
 import pt.ubi.di.pdm.monimed.ui.components.BloodPressureInputsRow
 import pt.ubi.di.pdm.monimed.ui.components.BloodPressureRecordCard
 import pt.ubi.di.pdm.monimed.ui.components.PatientDropdownSelector
 import pt.ubi.di.pdm.monimed.ui.components.ScreenHeader
 import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
+import pt.ubi.di.pdm.monimed.ui.state.BloodPressureReading
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureStatus
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 import pt.ubi.di.pdm.monimed.ui.state.classifyBloodPressure
+import pt.ubi.di.pdm.monimed.ui.state.isValidBloodPressureReading
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
 /**
@@ -65,12 +68,17 @@ fun CaregiverBloodPressureScreen(
         patients.firstOrNull { it.id == selectedPatientId } ?: patients.firstOrNull()
     }
     var showAddDialog by remember { mutableStateOf(false) }
-    var crisisReading by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var crisisSystolic by rememberSaveable { mutableStateOf<Int?>(null) }
+    var crisisDiastolic by rememberSaveable { mutableStateOf<Int?>(null) }
+    val crisisReading = if (crisisSystolic != null && crisisDiastolic != null) {
+        BloodPressureReading(crisisSystolic!!, crisisDiastolic!!)
+    } else {
+        null
+    }
     var pendingDeleteRecord by remember { mutableStateOf<BloodPressureUi?>(null) }
 
     val filteredRecords = remember(records, selectedPatient) {
-        val patient = selectedPatient
-        if (patient == null) records else records.filter { it.patientId == patient.id }
+        if (selectedPatient == null) records else records.filter { it.patientId == selectedPatient.id }
     }
 
     if (showAddDialog && patients.isNotEmpty()) {
@@ -84,14 +92,15 @@ fun CaregiverBloodPressureScreen(
         val diastolic = diastolicState.text.toString().toIntOrNull()
         val inRange = systolic != null && diastolic != null && systolic in 40..280 && diastolic in 30..200
         val orderValid = systolic == null || diastolic == null || systolic > diastolic
-        val canSave = inRange && orderValid
+        val canSave = isValidBloodPressureReading(systolic, diastolic)
 
         fun submit() {
-            if (!canSave) return
+            if (!canSave || systolic == null || diastolic == null) return
             onRecordBloodPressure(dialogPatient.id, systolic, diastolic)
             showAddDialog = false
             if (classifyBloodPressure(systolic, diastolic) == BloodPressureStatus.GRADE_3_CRISIS) {
-                crisisReading = systolic to diastolic
+                crisisSystolic = systolic
+                crisisDiastolic = diastolic
             }
         }
 
@@ -148,60 +157,26 @@ fun CaregiverBloodPressureScreen(
         )
     }
 
-    crisisReading?.let { (sys, dia) ->
+    crisisReading?.let { reading ->
         BloodPressureCrisisDialog(
-            systolic = sys,
-            diastolic = dia,
+            systolic = reading.systolic,
+            diastolic = reading.diastolic,
             isPatient = false,
-            onDismiss = { crisisReading = null }
+            onDismiss = {
+                crisisSystolic = null
+                crisisDiastolic = null
+            }
         )
     }
 
     pendingDeleteRecord?.let { record ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteRecord = null },
-            title = {
-                Text(
-                    text = stringResource(R.string.bp_delete_dialog_title),
-                    fontWeight = FontWeight.Bold
-                )
+        BloodPressureDeleteDialog(
+            record = record,
+            onConfirmDelete = {
+                pendingDeleteRecord = null
+                onDeleteBloodPressure?.invoke(record.id)
             },
-            text = {
-                Text(
-                    text = stringResource(
-                        R.string.bp_delete_dialog_body,
-                        record.systolic,
-                        record.diastolic
-                    )
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        pendingDeleteRecord = null
-                        onDeleteBloodPressure?.invoke(record.id)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_delete),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { pendingDeleteRecord = null }) {
-                    Text(
-                        text = stringResource(R.string.action_cancel),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
+            onDismiss = { pendingDeleteRecord = null }
         )
     }
 

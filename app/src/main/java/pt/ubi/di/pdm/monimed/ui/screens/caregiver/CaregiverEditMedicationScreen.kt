@@ -2,7 +2,6 @@ package pt.ubi.di.pdm.monimed.ui.screens.caregiver
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,10 +23,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -36,17 +33,17 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -58,6 +55,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.ui.components.MoniMedTimePickerDialog
 import pt.ubi.di.pdm.monimed.ui.components.PatientDropdownSelector
 import pt.ubi.di.pdm.monimed.ui.components.digitsOnlyTransformation
 import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
@@ -71,7 +69,6 @@ import java.util.Locale
 /**
  * Shared medication creation and editing form supporting multiple daily schedules.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CaregiverEditMedicationScreen(
     onSave: (
@@ -91,14 +88,19 @@ fun CaregiverEditMedicationScreen(
 ) {
     val isEditing = existingMedication != null
 
-    var selectedPatient by remember(patients, existingMedication, initialPatientId) {
-        mutableStateOf(
-            patients.firstOrNull { it.id == existingMedication?.patientId }
-                ?: patients.firstOrNull { it.id == initialPatientId }
-                ?: patients.firstOrNull()
-        )
+    var selectedPatientId by rememberSaveable(existingMedication?.id, initialPatientId) {
+        mutableStateOf(existingMedication?.patientId ?: initialPatientId)
     }
-    val schedules = remember(existingMedication) {
+    val selectedPatient = remember(patients, selectedPatientId) {
+        patients.firstOrNull { it.id == selectedPatientId } ?: patients.firstOrNull()
+    }
+    val schedules = rememberSaveable(
+        existingMedication?.id,
+        saver = listSaver(
+            save = { it.toList() },
+            restore = { it.toMutableStateList() }
+        )
+    ) {
         mutableStateListOf<String>().apply {
             addAll(existingMedication?.schedules ?: listOf("08:00"))
         }
@@ -141,39 +143,19 @@ fun CaregiverEditMedicationScreen(
         }
 
         if (showTimePicker) {
-            val timePickerState = rememberTimePickerState(
+            MoniMedTimePickerDialog(
+                title = stringResource(R.string.edit_med_add_time_dialog_title),
+                confirmText = stringResource(R.string.action_add),
                 initialHour = 8,
                 initialMinute = 0,
-                is24Hour = true
-            )
-            AlertDialog(
-                onDismissRequest = { showTimePicker = false },
-                title = { Text(stringResource(R.string.edit_med_add_time_dialog_title)) },
-                text = { TimePicker(state = timePickerState) },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            val formatted = String.format(
-                                Locale.ROOT,
-                                "%02d:%02d",
-                                timePickerState.hour,
-                                timePickerState.minute
-                            )
-                            if (formatted !in schedules) {
-                                schedules.add(formatted)
-                                schedules.sort()
-                            }
-                            showTimePicker = false
-                        }
-                    ) {
-                        Text(stringResource(R.string.action_add))
+                onConfirm = { formatted ->
+                    if (formatted !in schedules) {
+                        schedules.add(formatted)
+                        schedules.sort()
                     }
+                    showTimePicker = false
                 },
-                dismissButton = {
-                    TextButton(onClick = { showTimePicker = false }) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                }
+                onDismiss = { showTimePicker = false }
             )
         }
 
@@ -218,7 +200,7 @@ fun CaregiverEditMedicationScreen(
                     PatientDropdownSelector(
                         patients = patients,
                         selectedPatient = selectedPatient,
-                        onPatientSelected = { selectedPatient = it }
+                        onPatientSelected = { selectedPatientId = it.id }
                     )
                 }
 

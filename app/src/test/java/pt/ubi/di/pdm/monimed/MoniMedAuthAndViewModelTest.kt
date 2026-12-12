@@ -134,7 +134,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `repository markDosesForSlot and toggleMedicationTaken update doses accurately`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
         val repo = MoniMedRepository(fakeDb.store, fakeBackend)
 
         val med = MedicationEntity(
@@ -182,7 +182,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `markDosesForSlot batches multiple meds and rapid toggle uses live database state`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
         val repo = MoniMedRepository(fakeDb.store, fakeBackend)
 
         val med1 = MedicationEntity(
@@ -220,7 +220,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `saveAppointment preserves patientId and clears notes when blank`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
         val repo = MoniMedRepository(fakeDb.store, fakeBackend)
 
         repo.saveAppointment(
@@ -259,7 +259,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `saveMedication preserves original patientId on edit`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val repo = MoniMedRepository(fakeDb.store, FakeMoniMedBackend())
+        val repo = MoniMedRepository(fakeDb.store, FakeMoniMedBackend(fakeDb))
 
         repo.saveMedication(
             id = null,
@@ -290,7 +290,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `updateAutonomousSosPhone clears sosPhone to null when blank`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val repo = MoniMedRepository(fakeDb.store, FakeMoniMedBackend())
+        val repo = MoniMedRepository(fakeDb.store, FakeMoniMedBackend(fakeDb))
         fakeDb.userProfiles.upsert(
             UserProfileEntity(
                 id = "auto-1",
@@ -311,7 +311,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `sendSosAlert resolves fallback coordinates, enqueues flush when offline, and flushes unresolved alerts`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend().apply {
+        val fakeBackend = FakeMoniMedBackend(fakeDb).apply {
             dispatchAlertShouldSucceed = false
             fallbackCoordinatesToReturn = GeoCoordinates(40.277, -7.509)
         }
@@ -436,7 +436,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `viewModel verifyCaregiverPin handles valid, invalid, rate-limited, and offline states`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
         val viewModel = MoniMedViewModel(
             repository = MoniMedRepository(fakeDb.store, fakeBackend),
             savedStateHandle = SavedStateHandle()
@@ -459,7 +459,7 @@ class MoniMedAuthAndViewModelTest {
     fun `repository recordBloodPressure dispatches BP_CRISIS for dependent patient and deleteBloodPressure removes row`() =
         runTest(testDispatcher) {
             val fakeDb = FakeLocalDatabase()
-            val fakeBackend = FakeMoniMedBackend()
+            val fakeBackend = FakeMoniMedBackend(fakeDb)
             val repo = MoniMedRepository(fakeDb.store, fakeBackend)
             fakeDb.patients.upsert(
                 PatientEntity(
@@ -484,7 +484,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `repository verifyPhoneOtpAndCompleteAuth enforces role match and bootstraps autonomous profile`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
         val repo = MoniMedRepository(fakeDb.store, fakeBackend)
 
         fakeBackend.remoteProfileToReturn = UserProfileEntity(
@@ -537,7 +537,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `viewModel phone OTP flow validates inputs, transitions pendingOtp, and resolves session role`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
         val repo = MoniMedRepository(fakeDb.store, fakeBackend)
         val viewModel = MoniMedViewModel(repo, SavedStateHandle())
         val collectJob = launchCollecting(viewModel.activeSessionRole)
@@ -585,7 +585,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `caregiver signOut clears local tables and linking dependent patient resolves to DEPENDENT_PATIENT`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
         fakeBackend.onLinkPatient = {
             fakeDb.patientsFlow.value = listOf(
                 PatientEntity(
@@ -645,7 +645,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `mapAuthFailureToUiText never leaks raw backend strings and maps structured errors to PT-PT`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
         fakeBackend.requestOtpError = IllegalStateException(
             "Error sending confirmation OTP to provider: Twilio account SID AC9999 not found"
         )
@@ -692,7 +692,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `resolveAlert and fallDetection settings update repository state cleanly`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
         val repo = MoniMedRepository(fakeDb.store, fakeBackend)
 
         fakeBackend.nextAuthenticatedUser = AuthenticatedUserSummary(
@@ -720,7 +720,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `failed remote cleanup on signOut never blocks relink or triggers premature sync`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend().apply {
+        val fakeBackend = FakeMoniMedBackend(fakeDb).apply {
             failOnSignOut = true
             onLinkPatient = {
                 fakeDb.patientsFlow.value = listOf(
@@ -768,7 +768,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `toggleMedicationTaken marks and undoes strictly one scheduled slot at a time`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
         val repo = MoniMedRepository(fakeDb.store, fakeBackend)
         val viewModel = MoniMedViewModel(repo, SavedStateHandle())
         val collectJob = launchCollecting(viewModel.medications)
@@ -818,7 +818,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `resendOtpCode shows info banner without leaving loading stuck`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
         val repo = MoniMedRepository(fakeDb.store, fakeBackend)
         val viewModel = MoniMedViewModel(repo, SavedStateHandle())
 
@@ -837,7 +837,7 @@ class MoniMedAuthAndViewModelTest {
     @Test
     fun `sendSosAlert and sendMissedDoseAlert persist GPS and trigger immediate cloud dispatch`() = runTest(testDispatcher) {
         val fakeDb = FakeLocalDatabase()
-        val fakeBackend = FakeMoniMedBackend()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
         val repo = MoniMedRepository(fakeDb.store, fakeBackend)
         val viewModel = MoniMedViewModel(repo, SavedStateHandle())
 
@@ -866,6 +866,68 @@ class MoniMedAuthAndViewModelTest {
         assertEquals("MISSED_DOSE", fakeBackend.dispatchedAlerts.last().type)
     }
 
+    @Test
+    fun `requestRegistrationOtp validates required fields and autonomous SOS phone`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+        val viewModel = MoniMedViewModel(repo, SavedStateHandle())
+
+        viewModel.requestRegistrationOtp("", "912345678", "", isAutonomous = false)
+        assertEquals(
+            UiText.StringResource(R.string.auth_error_register_fields),
+            viewModel.authState.value.errorMessage
+        )
+
+        viewModel.requestRegistrationOtp("Sr. António", "912345678", "", isAutonomous = true)
+        assertEquals(
+            UiText.StringResource(R.string.auth_error_missing_sos_phone),
+            viewModel.authState.value.errorMessage
+        )
+    }
+
+    @Test
+    fun `hasPendingUploads returns false safely if backend throws`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend(fakeDb).apply { pendingUploadsError = IOException("db closed") }
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+        val viewModel = MoniMedViewModel(repo, SavedStateHandle())
+
+        assertFalse(viewModel.hasPendingUploads())
+    }
+
+    @Test
+    fun `resetPatientPairingCode clears patientAuthId and generates a 6-digit code`() = runTest(testDispatcher) {
+        val fakeDb = FakeLocalDatabase()
+        val fakeBackend = FakeMoniMedBackend(fakeDb)
+        val repo = MoniMedRepository(fakeDb.store, fakeBackend)
+        fakeDb.patientsFlow.value = listOf(
+            PatientEntity(
+                id = "pat-1",
+                caregiverId = "cg-1",
+                patientAuthId = "anon-1",
+                patientCode = "111111",
+                name = "D. Rosa"
+            )
+        )
+
+        repo.resetPatientPairingCode("pat-1")
+        val updated = fakeDb.patientsFlow.value.single()
+        assertNull(updated.patientAuthId)
+        assertTrue(updated.patientCode?.length == 6 && updated.patientCode != "111111")
+    }
+
+    @Test
+    fun `needsSessionRefreshForEpoch triggers refresh on RefreshFailure even without session`() {
+        assertTrue(
+            pt.ubi.di.pdm.monimed.data.sync.needsSessionRefreshForEpoch(
+                isRefreshFailure = true,
+                expiresAtEpochSeconds = null,
+                nowEpochSeconds = 1_000L
+            )
+        )
+    }
+
     private fun TestScope.launchCollecting(flow: Flow<*>) = backgroundScope.launch {
         flow.collect()
     }
@@ -886,9 +948,6 @@ private class FakeLocalDatabase {
         override suspend fun upsert(profile: UserProfileEntity) {
             profiles.value = profile
         }
-        override suspend fun deleteAll() {
-            profiles.value = null
-        }
     }
 
     val patients = object : PatientDao {
@@ -900,9 +959,6 @@ private class FakeLocalDatabase {
         override suspend fun deleteById(id: String) {
             patientsFlow.value = patientsFlow.value.filterNot { it.id == id }
         }
-        override suspend fun deleteAll() {
-            patientsFlow.value = emptyList()
-        }
     }
 
     val medications = object : MedicationDao {
@@ -913,9 +969,6 @@ private class FakeLocalDatabase {
         }
         override suspend fun deleteById(id: String) {
             medicationsFlow.value = medicationsFlow.value.filterNot { it.id == id }
-        }
-        override suspend fun deleteAll() {
-            medicationsFlow.value = emptyList()
         }
     }
 
@@ -935,9 +988,6 @@ private class FakeLocalDatabase {
             val updatedIds = doses.mapTo(HashSet()) { it.id }
             dosesFlow.value = dosesFlow.value.filterNot { it.id in updatedIds } + doses
         }
-        override suspend fun deleteAll() {
-            dosesFlow.value = emptyList()
-        }
     }
 
     val appointments = object : AppointmentDao {
@@ -949,9 +999,6 @@ private class FakeLocalDatabase {
         override suspend fun deleteById(id: String) {
             appointmentsFlow.value = appointmentsFlow.value.filterNot { it.id == id }
         }
-        override suspend fun deleteAll() {
-            appointmentsFlow.value = emptyList()
-        }
     }
 
     val bloodPressure = object : BloodPressureDao {
@@ -962,9 +1009,6 @@ private class FakeLocalDatabase {
         }
         override suspend fun deleteById(id: String) {
             bpFlow.value = bpFlow.value.filterNot { it.id == id }
-        }
-        override suspend fun deleteAll() {
-            bpFlow.value = emptyList()
         }
     }
 
@@ -978,9 +1022,16 @@ private class FakeLocalDatabase {
         override suspend fun markResolved(id: String) {
             alertsFlow.value = alertsFlow.value.map { if (it.id == id) it.copy(resolved = true) else it }
         }
-        override suspend fun deleteAll() {
-            alertsFlow.value = emptyList()
-        }
+    }
+
+    fun clearAll() {
+        profiles.value = null
+        patientsFlow.value = emptyList()
+        medicationsFlow.value = emptyList()
+        dosesFlow.value = emptyList()
+        appointmentsFlow.value = emptyList()
+        bpFlow.value = emptyList()
+        alertsFlow.value = emptyList()
     }
 
     val store = MoniMedLocalStore(
@@ -994,7 +1045,9 @@ private class FakeLocalDatabase {
     )
 }
 
-private class FakeMoniMedBackend : MoniMedBackend {
+private class FakeMoniMedBackend(
+    private val localDb: FakeLocalDatabase? = null
+) : MoniMedBackend {
     private val _sessionStatus = MutableStateFlow<SessionStatus>(SessionStatus.NotAuthenticated(false))
     override val isConfigured: Boolean = false
     override val sessionStatus: Flow<SessionStatus> = _sessionStatus
@@ -1006,6 +1059,7 @@ private class FakeMoniMedBackend : MoniMedBackend {
     var nextAuthenticatedUser: AuthenticatedUserSummary? = null
     var requestOtpError: Throwable? = null
     var failOnSignOut: Boolean = false
+    var pendingUploadsError: Throwable? = null
     var startSyncCount: Int = 0
     var signOutCalled: Boolean = false
     var clearLocalCalled: Boolean = false
@@ -1087,15 +1141,24 @@ private class FakeMoniMedBackend : MoniMedBackend {
         enqueueBackgroundFlushCalls++
     }
     override suspend fun resolveCurrentCoordinatesOrNull(): GeoCoordinates? = fallbackCoordinatesToReturn
-    override suspend fun hasPendingUploads(): Boolean = false
+    override suspend fun hasPendingUploads(): Boolean {
+        pendingUploadsError?.let { throw it }
+        return false
+    }
+
+    override suspend fun seedProfileWithoutCrud(profile: UserProfileEntity) {
+        localDb?.profiles?.value = profile
+    }
 
     override suspend fun clearLocalDatabase() {
         clearLocalCalled = true
+        localDb?.clearAll()
     }
 
     override suspend fun signOut() {
         signOutCalled = true
         _sessionStatus.value = SessionStatus.NotAuthenticated(true)
+        localDb?.clearAll()
         if (failOnSignOut) throw IOException("simulated offline signOut")
     }
 

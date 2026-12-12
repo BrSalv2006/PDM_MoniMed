@@ -6,4 +6,6 @@
     <exclude domain="file" path="datastore/monimed_auth_session.enc" />
     <exclude domain="sharedpref" path="monimed_session_keyset_prefs.xml" />
     <exclude domain="sharedpref" path="com.google.android.gms.appid.xml" />
+    <exclude domain="sharedpref" path="monimed_med_alarms.xml" />
+    <exclude domain="sharedpref" path="monimed_onboarding.xml" />
 </full-backup-content>

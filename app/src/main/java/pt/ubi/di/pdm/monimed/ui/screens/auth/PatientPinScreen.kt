@@ -51,7 +51,6 @@ import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 /**
  * Pairing screen where a dependent patient enters the caregiver's 6-digit code.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PatientPinScreen(
     onConfirmCode: (String) -> Unit,

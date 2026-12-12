@@ -57,7 +57,6 @@ import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 /**
  * Passwordless phone OTP login screen shared by Caregivers and Autonomous Patients.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaregiverLoginScreen(
     onRequestOtp: (phone: String) -> Unit,

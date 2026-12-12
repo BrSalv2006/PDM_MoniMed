@@ -19,6 +19,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.milliseconds
 
 data class GeoCoordinates(
     val latitude: Double,
@@ -66,8 +67,8 @@ suspend fun getCurrentCoordinatesOrNull(
     val provider = selectBestEnabledProvider(manager)
         ?: return bestRecent?.let { GeoCoordinates(it.latitude, it.longitude) }
 
-    val fresh = withTimeoutOrNull(timeoutMs) {
-        suspendCancellableCoroutine<Location?> { continuation ->
+    val fresh = withTimeoutOrNull(timeoutMs.milliseconds) {
+        suspendCancellableCoroutine { continuation ->
             val signal = CancellationSignal()
             continuation.invokeOnCancellation { signal.cancel() }
             try {
@@ -118,9 +119,15 @@ private fun pickBestRecentLocation(context: Context, manager: LocationManager): 
 
 private fun selectBestEnabledProvider(manager: LocationManager): String? {
     val preferred = buildList {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
-        add(LocationManager.GPS_PROVIDER)
-        add(LocationManager.NETWORK_PROVIDER)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            add(LocationManager.FUSED_PROVIDER)
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+        } else {
+            // On API 29-30 there is no FUSED_PROVIDER; NETWORK_PROVIDER resolves indoors within 1-4s.
+            add(LocationManager.NETWORK_PROVIDER)
+            add(LocationManager.GPS_PROVIDER)
+        }
     }
     return preferred.firstOrNull { provider ->
         runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)

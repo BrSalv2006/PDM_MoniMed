@@ -15,7 +15,6 @@ create table if not exists public.user_profiles (
   phone text not null,
   sos_phone text,
   caregiver_code text unique,
-  photo_uri text,
   fcm_token text,
   fall_detection_enabled boolean not null default true,
   created_at timestamptz not null default now()
@@ -31,7 +30,6 @@ create table if not exists public.patients (
   address text not null default '',
   phone text not null default '',
   fall_detection_enabled boolean not null default true,
-  photo_uri text,
   created_at timestamptz not null default now()
 );
 
@@ -43,7 +41,6 @@ create table if not exists public.medications (
   schedules text not null default '[]', -- JSON array of HH:mm strings e.g. '["08:00","20:00"]'
   current_stock int not null default 0,
   minimum_stock int not null default 0,
-  photo_uri text,
   is_active boolean not null default true,
   unique (id, patient_id)
 );
@@ -70,8 +67,7 @@ create table if not exists public.appointments (
   short_date text not null, -- e.g. "24 Nov"
   time text not null,       -- e.g. "10:30"
   location text not null,
-  notes text,
-  is_upcoming boolean not null default true
+  notes text
 );
 
 create table if not exists public.blood_pressure_records (
@@ -109,6 +105,11 @@ create table if not exists public.link_code_attempts (
   blocked_until timestamptz
 );
 
+-- Server-only ledger tracking whether a taken dose actually decremented medication stock
+create table if not exists public.dose_stock_ledger (
+  dose_id uuid primary key references public.doses(id) on delete cascade
+);
+
 -- Indexes for fast FK joins, cascades, and RLS lookups
 create index if not exists idx_patients_caregiver on public.patients(caregiver_id);
 create index if not exists idx_patients_patient_auth on public.patients(patient_auth_id);
@@ -129,6 +130,7 @@ alter table public.blood_pressure_records enable row level security;
 alter table public.alerts enable row level security;
 alter table public.link_attempts enable row level security;
 alter table public.link_code_attempts enable row level security;
+alter table public.dose_stock_ledger enable row level security;
 
 create schema if not exists private;
 revoke all on schema private from public, anon;
@@ -412,13 +414,23 @@ begin
   if (tg_op = 'INSERT' and new.taken = true) or
      (tg_op = 'UPDATE' and coalesce(old.taken, false) = false and new.taken = true) then
     update public.medications
-       set current_stock = greatest(0, current_stock - 1)
-     where id = new.medication_id;
+       set current_stock = current_stock - 1
+     where id = new.medication_id
+       and current_stock > 0;
+    if found then
+      insert into public.dose_stock_ledger(dose_id)
+      values (new.id)
+      on conflict do nothing;
+    end if;
   elsif (tg_op = 'UPDATE' and old.taken = true and new.taken = false) or
         (tg_op = 'DELETE' and old.taken = true) then
-    update public.medications
-       set current_stock = current_stock + 1
-     where id = coalesce(new.medication_id, old.medication_id);
+    delete from public.dose_stock_ledger
+     where dose_id = old.id;
+    if found then
+      update public.medications
+         set current_stock = current_stock + 1
+       where id = coalesce(new.medication_id, old.medication_id);
+    end if;
   end if;
   return coalesce(new, old);
 end;
@@ -427,7 +439,11 @@ $$;
 revoke all on function public.sync_stock_on_dose() from public, anon, authenticated;
 
 create trigger trg_sync_stock_on_dose
-  after insert or update of taken or delete on public.doses
+  after insert or update of taken on public.doses
+  for each row execute function public.sync_stock_on_dose();
+
+create trigger trg_sync_stock_on_dose_delete
+  before delete on public.doses
   for each row execute function public.sync_stock_on_dose();
 
 create or replace function public.notify_sos_alert()
@@ -476,7 +492,7 @@ revoke all on function public.notify_sos_alert() from public, anon, authenticate
 create trigger trg_notify_sos_alert
   after insert on public.alerts
   for each row
-  when (new.type in ('SOS', 'MISSED_DOSE', 'BP_CRISIS'))
+  when (new.type in ('SOS', 'MISSED_DOSE', 'BP_CRISIS') and new.resolved = false)
   execute function public.notify_sos_alert();
 
 -- 4. RPC FOR DEPENDENT PATIENT 6-DIGIT CODE LINKING
@@ -531,7 +547,8 @@ begin
       from public.patients p
      where p.patient_code = v_code
        and (p.patient_auth_id is null or p.patient_auth_id = v_uid)
-     limit 1;
+     limit 1
+       for update;
   end if;
 
   if v_patient_id is null then
@@ -588,8 +605,14 @@ begin
             end;
     end if;
 
-    raise exception 'Código inválido ou indisponível.';
+    return null;
   end if;
+
+  -- Clear any prior patient row bound to this anonymous session before claiming the new one.
+  update public.patients
+     set patient_auth_id = null
+   where patient_auth_id = v_uid
+     and id <> v_patient_id;
 
   update public.patients
      set patient_auth_id = v_uid
@@ -597,16 +620,14 @@ begin
      and (patient_auth_id is null or patient_auth_id = v_uid);
 
   if not found then
-    raise exception 'Código inválido ou indisponível.';
+    return null;
   end if;
 
-  update public.link_attempts
-     set failures = 0,
-         blocked_until = null
+  delete from public.link_attempts
    where user_id = v_uid;
 
   delete from public.link_code_attempts
-   where code in (v_code, '__GLOBAL__');
+   where code = v_code;
 
   return v_patient_id;
 end;
@@ -679,9 +700,7 @@ begin
   end if;
 
   if v_matched then
-    update public.link_attempts
-       set failures = 0,
-           blocked_until = null
+    delete from public.link_attempts
      where user_id = v_uid;
     return true;
   end if;
@@ -710,7 +729,7 @@ $$;
 revoke all on function public.verify_caregiver_code(text) from public, anon;
 grant execute on function public.verify_caregiver_code(text) to authenticated;
 
-revoke all on table public.link_attempts, public.link_code_attempts from public, anon, authenticated;
+revoke all on table public.link_attempts, public.link_code_attempts, public.dose_stock_ledger from public, anon, authenticated;
 revoke all on all tables in schema public from public, anon;
 revoke truncate, references, trigger on all tables in schema public from authenticated;
 

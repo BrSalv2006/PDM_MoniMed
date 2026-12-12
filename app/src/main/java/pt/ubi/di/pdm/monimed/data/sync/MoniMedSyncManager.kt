@@ -11,7 +11,6 @@ import co.touchlab.kermit.Logger
 import com.google.firebase.FirebaseApp
 import com.google.firebase.installations.FirebaseInstallations
 import com.google.firebase.messaging.FirebaseMessaging
-import com.powersync.ExperimentalPowerSyncAPI
 import com.powersync.PowerSyncDatabase
 import com.powersync.connector.supabase.SupabaseAuthenticator
 import com.powersync.connectors.MutationUploader
@@ -36,7 +35,6 @@ import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
-import io.github.jan.supabase.postgrest.rpc
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -70,7 +68,10 @@ import pt.ubi.di.pdm.monimed.data.repository.CaregiverPinRateLimitedException
 import pt.ubi.di.pdm.monimed.notifications.GeoCoordinates
 import pt.ubi.di.pdm.monimed.notifications.SosAlertSyncWorker
 import pt.ubi.di.pdm.monimed.notifications.getCurrentCoordinatesOrNull
+import java.security.SecureRandom
 import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 @Serializable
 private data class RemoteUserProfileDto(
@@ -80,7 +81,6 @@ private data class RemoteUserProfileDto(
     val phone: String,
     @SerialName("sos_phone") val sosPhone: String? = null,
     @SerialName("caregiver_code") val caregiverCode: String? = null,
-    @SerialName("photo_uri") val photoUri: String? = null,
     @SerialName("fcm_token") val fcmToken: String? = null,
     @SerialName("fall_detection_enabled") val fallDetectionEnabled: Boolean = true,
     @SerialName("created_at") val createdAt: String = ""
@@ -97,7 +97,6 @@ private data class RemotePatientDto(
     val address: String = "",
     val phone: String = "",
     @SerialName("fall_detection_enabled") val fallDetectionEnabled: Boolean = true,
-    @SerialName("photo_uri") val photoUri: String? = null,
     @SerialName("created_at") val createdAt: String = ""
 )
 
@@ -127,7 +126,6 @@ private fun UserProfileEntity.toRemoteDto(): RemoteUserProfileDto = RemoteUserPr
     phone = phone,
     sosPhone = sosPhone,
     caregiverCode = caregiverCode,
-    photoUri = photoUri,
     fcmToken = fcmToken,
     fallDetectionEnabled = fallDetectionEnabled,
     createdAt = createdAt
@@ -143,7 +141,6 @@ private fun PatientEntity.toRemoteDto(): RemotePatientDto = RemotePatientDto(
     address = address,
     phone = phone,
     fallDetectionEnabled = fallDetectionEnabled,
-    photoUri = photoUri,
     createdAt = createdAt
 )
 
@@ -190,6 +187,8 @@ interface MoniMedBackend {
     val sessionStatus: Flow<SessionStatus>
     fun currentUserOrNull(): AuthenticatedUserSummary?
     suspend fun ensureDatabaseReady()
+    suspend fun ensureSessionReadyForBackground(): Boolean = false
+    suspend fun seedProfileWithoutCrud(profile: UserProfileEntity) {}
     suspend fun startSync(forceReconnect: Boolean = false)
     suspend fun requestPhoneOtp(e164Phone: String, createUser: Boolean, userMetadata: JsonObject? = null)
     suspend fun verifyPhoneOtp(e164Phone: String, otpCode: String)
@@ -243,17 +242,23 @@ fun formatPhoneForDisplay(e164Phone: String): String {
  * Manages the unified Supabase + PowerSync + Room 3 + FCM token connection.
  * Configure SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, and POWERSYNC_URL in app/build.gradle.kts.
  */
-@OptIn(ExperimentalPowerSyncAPI::class)
 class MoniMedSyncManager(
     context: Context,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val dbName: String = "monimed.db"
 ) : MoniMedBackend {
 
     private val appContext = context.applicationContext
     private val schema = moniMedPowerSyncSchema()
     private val syncScope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val syncMutex = Mutex()
-    private val sessionManager by lazy { EncryptedSessionManager(appContext, ioDispatcher) }
+
+    @Volatile
+    private var isSessionManagerInitialized = false
+    private val sessionManager by lazy {
+        isSessionManagerInitialized = true
+        EncryptedSessionManager(appContext, ioDispatcher)
+    }
 
     @Volatile
     private var isRoomInitialized = false
@@ -279,7 +284,7 @@ class MoniMedSyncManager(
         get() = supabase.auth.sessionStatus
 
     val roomDb: MoniMedDatabase by lazy {
-        val dbPath = appContext.getDatabasePath("monimed.db").absolutePath
+        val dbPath = appContext.getDatabasePath(dbName).absolutePath
         val driver = BundledSQLiteDriver().apply { loadPowerSyncExtension() }
         Room.databaseBuilder<MoniMedDatabase>(
             context = appContext,
@@ -355,7 +360,7 @@ class MoniMedSyncManager(
             pool = RoomConnectionPool(db = roomDb, schema = schema),
             scope = syncScope,
             schema = schema,
-            identifier = "monimed.db",
+            identifier = dbName,
             logger = syncLogger
         ).also { opened ->
             // Wait for PowerSync core initialization (powersync_init + powersync_replace_schema) before triggers.
@@ -370,7 +375,7 @@ class MoniMedSyncManager(
         val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
         val hasValidatedInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         sawNetworkLoss = !hasValidatedInternet
 
         val callback = object : ConnectivityManager.NetworkCallback() {
@@ -421,21 +426,36 @@ class MoniMedSyncManager(
         }
     }
 
+    private suspend fun ensureSessionLoaded() {
+        if (!isConfigured) return
+        if (supabase.auth.sessionStatus.value is SessionStatus.Initializing) {
+            withTimeoutOrNull(SESSION_LOAD_TIMEOUT) {
+                runCatching { supabase.auth.loadFromStorage() }
+            }
+        }
+    }
+
+    override suspend fun ensureSessionReadyForBackground(): Boolean =
+        isConfigured && refreshSessionIfExpiredOrStale()
+
     private suspend fun refreshSessionIfExpiredOrStale(): Boolean {
+        ensureSessionLoaded()
         val status = supabase.auth.sessionStatus.value
-        val session = supabase.auth.currentSessionOrNull() ?: return false
+        val isRefreshFailure = status is SessionStatus.RefreshFailure
+        val session = supabase.auth.currentSessionOrNull()
+        if (session == null && !isRefreshFailure) return false
         val nowEpochSeconds = System.currentTimeMillis() / 1_000L
         val needsRefresh = needsSessionRefreshForEpoch(
-            isRefreshFailure = status is SessionStatus.RefreshFailure,
-            expiresAtEpochSeconds = session.expiresAt.epochSeconds,
+            isRefreshFailure = isRefreshFailure,
+            expiresAtEpochSeconds = session?.expiresAt?.epochSeconds,
             nowEpochSeconds = nowEpochSeconds
         )
-        if (!needsRefresh) return true
-        return try {
-            withTimeoutOrNull(SESSION_REFRESH_TIMEOUT_MS) {
+        return !needsRefresh || try {
+            val refreshed = withTimeoutOrNull(SESSION_REFRESH_TIMEOUT) {
                 supabase.auth.refreshCurrentSession()
-            }
-            supabase.auth.currentSessionOrNull() != null
+                true
+            } ?: false
+            refreshed && supabase.auth.currentSessionOrNull() != null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -473,7 +493,8 @@ class MoniMedSyncManager(
      */
     private suspend fun clearLocalTablesLocked(ps: PowerSyncDatabase) {
         isSyncConnected = false
-        ps.disconnectAndClear()
+        runCatching { ps.disconnectAndClear() }
+            .onFailure { syncLogger.w(it) { "PowerSync disconnectAndClear failed; continuing local table wipe" } }
         ps.writeTransaction { tx ->
             for (table in schema.rawTables) {
                 for (op in CRUD_TRIGGER_OPS) {
@@ -486,7 +507,7 @@ class MoniMedSyncManager(
     }
 
     private suspend fun signOutSupabaseLocally() {
-        withTimeoutOrNull(REMOTE_LOGOUT_TIMEOUT_MS) {
+        withTimeoutOrNull(REMOTE_LOGOUT_TIMEOUT) {
             try {
                 if (supabase.auth.currentUserOrNull()?.isAnonymous == true) {
                     supabase.postgrest.rpc("unlink_patient")
@@ -548,7 +569,6 @@ class MoniMedSyncManager(
                     phone = it.phone,
                     sosPhone = it.sosPhone,
                     caregiverCode = it.caregiverCode,
-                    photoUri = it.photoUri,
                     fcmToken = it.fcmToken,
                     fallDetectionEnabled = it.fallDetectionEnabled,
                     createdAt = it.createdAt
@@ -570,7 +590,6 @@ class MoniMedSyncManager(
                     address = it.address,
                     phone = it.phone,
                     fallDetectionEnabled = it.fallDetectionEnabled,
-                    photoUri = it.photoUri,
                     createdAt = it.createdAt
                 )
             }
@@ -636,10 +655,11 @@ class MoniMedSyncManager(
         val patientId = supabase.postgrest.rpc(
             function = "link_patient",
             parameters = buildJsonObject { put("p_code", code.trim()) }
-        ).decodeAs<String>()
+        ).decodeAsOrNull<String>()
+            ?: throw IllegalArgumentException("Código inválido ou indisponível.")
         startSync(forceReconnect = true)
         val ps = syncMutex.withLock { ensureOpenPowerSyncLocked() }
-        withTimeoutOrNull(FIRST_SYNC_WAIT_TIMEOUT_MS) {
+        withTimeoutOrNull(FIRST_SYNC_WAIT_TIMEOUT) {
             ps.waitForFirstSync()
         }
         // Fallback: if initial PowerSync snapshot hasn't written the patient row yet, seed it
@@ -679,41 +699,72 @@ class MoniMedSyncManager(
         }
     }
 
+    override suspend fun seedProfileWithoutCrud(profile: UserProfileEntity) {
+        seedRowWithoutCrudLocked(
+            tableName = "user_profiles",
+            sql = """
+                INSERT OR REPLACE INTO user_profiles (
+                    id, profile_type, name, phone, sos_phone, caregiver_code,
+                    fcm_token, fall_detection_enabled, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            params = listOf(
+                profile.id,
+                profile.profileType,
+                profile.name,
+                profile.phone,
+                profile.sosPhone,
+                profile.caregiverCode,
+                profile.fcmToken,
+                if (profile.fallDetectionEnabled) 1 else 0,
+                profile.createdAt
+            )
+        )
+    }
+
     private suspend fun seedPatientWithoutCrudLocked(patient: PatientEntity) {
+        seedRowWithoutCrudLocked(
+            tableName = "patients",
+            sql = """
+                INSERT OR REPLACE INTO patients (
+                    id, caregiver_id, patient_auth_id, patient_code,
+                    name, age, address, phone, fall_detection_enabled, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            params = listOf(
+                patient.id,
+                patient.caregiverId,
+                patient.patientAuthId,
+                patient.patientCode,
+                patient.name,
+                patient.age,
+                patient.address,
+                patient.phone,
+                if (patient.fallDetectionEnabled) 1 else 0,
+                patient.createdAt
+            )
+        )
+    }
+
+    private suspend fun seedRowWithoutCrudLocked(
+        tableName: String,
+        sql: String,
+        params: List<Any?>
+    ) {
         syncMutex.withLock {
             val ps = ensureOpenPowerSyncLocked()
-            val patientsTable = schema.rawTables.first { it.name == "patients" }
-            val patientsJson = patientsTable.jsonDescription()
+            val table = schema.rawTables.first { it.name == tableName }
+            val tableJson = table.jsonDescription()
             ps.writeTransaction { tx ->
                 for (op in CRUD_TRIGGER_OPS) {
-                    tx.execute("DROP TRIGGER IF EXISTS patients_${op.lowercase()}")
+                    tx.execute("DROP TRIGGER IF EXISTS ${tableName}_${op.lowercase()}")
                 }
-                tx.execute(
-                    """
-                    INSERT OR REPLACE INTO patients (
-                        id, caregiver_id, patient_auth_id, patient_code,
-                        name, age, address, phone, fall_detection_enabled, photo_uri, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """.trimIndent(),
-                    listOf(
-                        patient.id,
-                        patient.caregiverId,
-                        patient.patientAuthId,
-                        patient.patientCode,
-                        patient.name,
-                        patient.age,
-                        patient.address,
-                        patient.phone,
-                        if (patient.fallDetectionEnabled) 1 else 0,
-                        patient.photoUri,
-                        patient.createdAt
-                    )
-                )
+                tx.execute(sql, params)
                 for (op in CRUD_TRIGGER_OPS) {
-                    val triggerName = "patients_${op.lowercase()}"
+                    val triggerName = "${tableName}_${op.lowercase()}"
                     tx.execute(
                         "SELECT powersync_create_raw_table_crud_trigger(?, ?, ?)",
-                        listOf(patientsJson, triggerName, op)
+                        listOf(tableJson, triggerName, op)
                     )
                 }
             }
@@ -722,8 +773,8 @@ class MoniMedSyncManager(
 
     override suspend fun fetchFcmTokenOrNull(): String? {
         if (FirebaseApp.getApps(appContext).isEmpty()) return null
-        return withTimeoutOrNull(FCM_TOKEN_TIMEOUT_MS) {
-            val registered = suspendCancellableCoroutine<Boolean> { continuation ->
+        return withTimeoutOrNull(FCM_TOKEN_TIMEOUT) {
+            val registered = suspendCancellableCoroutine { continuation ->
                 FirebaseMessaging.getInstance().register()
                     .addOnSuccessListener {
                         if (continuation.isActive) continuation.resume(true)
@@ -736,7 +787,7 @@ class MoniMedSyncManager(
                     }
             }
             if (!registered) return@withTimeoutOrNull null
-            suspendCancellableCoroutine<String?> { continuation ->
+            suspendCancellableCoroutine { continuation ->
                 FirebaseInstallations.getInstance().id
                     .addOnSuccessListener { fid ->
                         if (continuation.isActive) continuation.resume(fid)
@@ -752,7 +803,7 @@ class MoniMedSyncManager(
     }
 
     override suspend fun dispatchAlertImmediate(alert: AlertEntity): Boolean {
-        if (!isConfigured || supabase.auth.currentSessionOrNull() == null) return false
+        if (!isConfigured) return false
         val wakeLock = appContext.getSystemService(PowerManager::class.java)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MoniMed::SosDispatch")
             ?.apply {
@@ -761,7 +812,8 @@ class MoniMedSyncManager(
             }
         return try {
             refreshSessionIfExpiredOrStale()
-            val acked = withTimeoutOrNull(ALERT_DISPATCH_TIMEOUT_MS) {
+            if (supabase.auth.currentSessionOrNull() == null) return false
+            val acked = withTimeoutOrNull(ALERT_DISPATCH_TIMEOUT) {
                 supabase.postgrest[TABLE_ALERTS].upsert(alert.toRemoteDto()) {
                     onConflict = "id"
                     ignoreDuplicates = true
@@ -826,11 +878,12 @@ class MoniMedSyncManager(
 
     private companion object {
         val CRUD_TRIGGER_OPS = listOf("INSERT", "UPDATE", "DELETE")
-        const val REMOTE_LOGOUT_TIMEOUT_MS = 1_500L
-        const val FIRST_SYNC_WAIT_TIMEOUT_MS = 2_500L
-        const val FCM_TOKEN_TIMEOUT_MS = 2_500L
-        const val ALERT_DISPATCH_TIMEOUT_MS = 8_000L
-        const val SESSION_REFRESH_TIMEOUT_MS = 5_000L
+        val REMOTE_LOGOUT_TIMEOUT = 1_500.milliseconds
+        val FIRST_SYNC_WAIT_TIMEOUT = 2_500.milliseconds
+        val FCM_TOKEN_TIMEOUT = 2_500.milliseconds
+        val ALERT_DISPATCH_TIMEOUT = 8.seconds
+        val SESSION_LOAD_TIMEOUT = 2.seconds
+        val SESSION_REFRESH_TIMEOUT = 5.seconds
         const val ALERT_WAKELOCK_TIMEOUT_MS = 15_000L
         const val SOS_FALLBACK_LOCATION_TIMEOUT_MS = 1_500L
     }
@@ -844,7 +897,9 @@ class MoniMedSyncManager(
             networkCallback = null
         }
         syncScope.cancel()
-        sessionManager.close()
+        if (isSessionManagerInitialized) {
+            sessionManager.close()
+        }
         if (isRoomInitialized) {
             roomDb.close()
         }
@@ -884,33 +939,66 @@ internal fun shouldDiscardCrudException(throwable: Throwable): Boolean =
 /**
  * Stateless PowerSync [MutationUploader] replacing deprecated `SupabaseConnector`.
  */
-@OptIn(ExperimentalPowerSyncAPI::class)
 private class MoniMedSupabaseUploader(
     private val supabaseClient: SupabaseClient,
     private val roomDb: MoniMedDatabase,
     private val syncLogger: Logger
 ) : MutationUploader {
 
+    private val codeRandom = SecureRandom()
+
     override suspend fun uploadMutations(onDatabase: PowerSyncDatabase) {
         val transaction = onDatabase.getNextCrudTransaction() ?: return
-        var lastEntry: CrudEntry? = null
-        try {
-            for (entry in transaction.crud) {
-                lastEntry = entry
+        for (entry in transaction.crud) {
+            try {
                 uploadCrudEntry(entry)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is PostgrestRestException && e.code == "23505" &&
+                    entry.op == UpdateType.PUT &&
+                    (entry.table == "patients" || entry.table == "user_profiles") &&
+                    retryWithFreshSixDigitCode(entry)
+                ) {
+                    continue
+                }
+                if (shouldDiscardCrudException(e)) {
+                    val pgCode = (e as? PostgrestRestException)?.code
+                    syncLogger.e(e) { "Fatal Postgres error ($pgCode) uploading $entry; skipping entry" }
+                    continue
+                }
+                syncLogger.w(e) { "Transient error uploading $entry; keeping transaction in ps_crud for retry" }
+                throw e
             }
-            transaction.complete(null)
+        }
+        transaction.complete(null)
+    }
+
+    private suspend fun retryWithFreshSixDigitCode(entry: CrudEntry): Boolean {
+        val freshCode = (100_000 + codeRandom.nextInt(900_000)).toString()
+        val codeField = if (entry.table == "patients") "patient_code" else "caregiver_code"
+        val data = buildMap {
+            put("id", JsonPrimitive(entry.id))
+            entry.opData?.jsonValues?.let { putAll(it) }
+            put(codeField, JsonPrimitive(freshCode))
+        }
+        return try {
+            supabaseClient.from(entry.table).upsert(data)
+            if (entry.table == "patients") {
+                roomDb.patientDao().getById(entry.id)?.let {
+                    roomDb.patientDao().upsert(it.copy(patientCode = freshCode))
+                }
+            } else {
+                roomDb.userProfileDao().getById(entry.id)?.let {
+                    roomDb.userProfileDao().upsert(it.copy(caregiverCode = freshCode))
+                }
+            }
+            true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (shouldDiscardCrudException(e)) {
-                val pgCode = (e as? PostgrestRestException)?.code
-                syncLogger.e(e) { "Fatal Postgres error ($pgCode) uploading $lastEntry; discarding" }
-                transaction.complete(null)
-                return
-            }
-            syncLogger.w(e) { "Transient error uploading $lastEntry; keeping in ps_crud for retry" }
-            throw e
+            syncLogger.w(e) { "Retry with regenerated $codeField failed for ${entry.id}" }
+            false
         }
     }
 
@@ -932,7 +1020,7 @@ private class MoniMedSupabaseUploader(
 
             UpdateType.PATCH -> {
                 val patchValues = entry.opData?.jsonValues
-                if (patchValues == null || patchValues.isEmpty()) return
+                if (patchValues.isNullOrEmpty()) return
                 val updated = table.update(patchValues) {
                     select(Columns.list("id"))
                     filter { eq("id", entry.id) }
@@ -977,7 +1065,6 @@ private class MoniMedSupabaseUploader(
                 put("schedules", Json.encodeToString(row.schedules))
                 put("current_stock", row.currentStock)
                 put("minimum_stock", row.minimumStock)
-                put("photo_uri", row.photoUri)
                 put("is_active", row.isActive)
             }
         }
@@ -1005,7 +1092,6 @@ private class MoniMedSupabaseUploader(
                 put("time", row.time)
                 put("location", row.location)
                 put("notes", row.notes)
-                put("is_upcoming", row.isUpcoming)
             }
         }
 

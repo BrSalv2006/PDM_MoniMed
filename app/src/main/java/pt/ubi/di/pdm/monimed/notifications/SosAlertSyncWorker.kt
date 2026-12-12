@@ -1,5 +1,6 @@
 package pt.ubi.di.pdm.monimed.notifications
 
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
@@ -31,18 +32,21 @@ class SosAlertSyncWorker(
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
         val manager = applicationContext.getSystemService(NotificationManager::class.java)
-        if (manager != null) {
-            SosNotificationDefaults.ensureHighPriorityChannel(
-                manager = manager,
-                channelId = CHANNEL_ID_SOS_SYNC,
-                channelName = applicationContext.getString(R.string.notification_channel_sos_name),
-                channelDescription = applicationContext.getString(R.string.notification_channel_sos_description)
+        if (manager != null && manager.getNotificationChannel(CHANNEL_ID_SOS_SYNC) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID_SOS_SYNC,
+                    applicationContext.getString(R.string.notification_channel_sos_sync_name),
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = applicationContext.getString(R.string.notification_channel_sos_sync_description)
+                }
             )
         }
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID_SOS_SYNC)
             .setSmallIcon(R.drawable.ic_sos_notification)
-            .setContentTitle(applicationContext.getString(R.string.sos_default_title))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentTitle(applicationContext.getString(R.string.notification_channel_sos_sync_name))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSilent(true)
             .build()
         return ForegroundInfo(
@@ -53,6 +57,10 @@ class SosAlertSyncWorker(
     }
 
     override suspend fun doWork(): Result {
+        if (runAttemptCount >= MAX_RETRY_ATTEMPTS) {
+            Log.w(TAG, "Giving up background SOS sync after $runAttemptCount attempts")
+            return Result.failure()
+        }
         val app = applicationContext as? MoniMedApplication ?: return Result.failure()
         val repo = app.repository
         return try {
@@ -73,6 +81,7 @@ class SosAlertSyncWorker(
         private const val CHANNEL_ID_SOS_SYNC = "monimed_sos_sync"
         private const val NOTIFICATION_ID_SYNC = 3099
         private const val INITIAL_BACKOFF_SECONDS = 15L
+        private const val MAX_RETRY_ATTEMPTS = 8
 
         fun enqueue(context: Context) {
             val constraints = Constraints.Builder()
@@ -89,7 +98,7 @@ class SosAlertSyncWorker(
                 .build()
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                 UNIQUE_WORK_NAME,
-                ExistingWorkPolicy.REPLACE,
+                ExistingWorkPolicy.KEEP,
                 request
             )
         }

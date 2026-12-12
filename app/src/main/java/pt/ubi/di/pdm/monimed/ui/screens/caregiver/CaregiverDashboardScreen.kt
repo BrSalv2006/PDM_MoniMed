@@ -37,7 +37,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -118,7 +121,7 @@ fun CaregiverDashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.headlineMedium,
@@ -201,11 +204,27 @@ fun CaregiverDashboardScreen(
                 if (uiState.alerts.isEmpty()) {
                     EmptyAlertsCard()
                 } else {
-                    uiState.alerts.take(4).forEach { alert ->
+                    var showAllAlerts by remember { mutableStateOf(false) }
+                    val visibleAlerts = if (showAllAlerts) uiState.alerts else uiState.alerts.take(4)
+                    visibleAlerts.forEach { alert ->
                         DashboardAlertCard(
                             alert = alert,
                             onResolve = { onResolveAlert(alert.id) }
                         )
+                    }
+                    if (uiState.alerts.size > 4) {
+                        TextButton(
+                            onClick = { showAllAlerts = !showAllAlerts },
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text(
+                                text = if (showAllAlerts) {
+                                    stringResource(R.string.dashboard_alerts_show_less)
+                                } else {
+                                    stringResource(R.string.dashboard_alerts_show_all, uiState.alerts.size)
+                                }
+                            )
+                        }
                     }
                 }
             }

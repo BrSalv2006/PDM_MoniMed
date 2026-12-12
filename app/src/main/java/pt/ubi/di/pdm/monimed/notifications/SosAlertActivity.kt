@@ -69,6 +69,10 @@ class SosAlertActivity : ComponentActivity() {
                     timeLabel = alertPayload.timeLabel,
                     latitude = alertPayload.latitude,
                     longitude = alertPayload.longitude,
+                    onOpenMap = { lat, lng, label ->
+                        cancelActiveNotification()
+                        openMapLocation(this, lat, lng, label)
+                    },
                     onOpenApp = { dismissAlertAndFinish(openMainApp = true) },
                     onDismiss = { dismissAlertAndFinish(openMainApp = false) }
                 )
@@ -78,15 +82,23 @@ class SosAlertActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val previousId = alertPayload.notificationId
         setIntent(intent)
         updatePayloadFromIntent(intent)
+        if (previousId != NO_NOTIFICATION_ID && previousId != alertPayload.notificationId) {
+            getSystemService(NotificationManager::class.java)?.cancel(previousId)
+        }
     }
 
-    private fun dismissAlertAndFinish(openMainApp: Boolean) {
+    private fun cancelActiveNotification() {
         val notificationId = alertPayload.notificationId
         if (notificationId != NO_NOTIFICATION_ID) {
             getSystemService(NotificationManager::class.java)?.cancel(notificationId)
         }
+    }
+
+    private fun dismissAlertAndFinish(openMainApp: Boolean) {
+        cancelActiveNotification()
         if (openMainApp) {
             startActivity(
                 Intent(this, MainActivity::class.java).apply {
@@ -140,10 +152,10 @@ private fun SosWakeContent(
     timeLabel: String,
     latitude: Double?,
     longitude: Double?,
+    onOpenMap: (Double, Double, String) -> Unit,
     onOpenApp: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
     val resolvedPatientName = patientName.ifBlank { stringResource(R.string.label_patient_default) }
     val resolvedDescription = description.ifBlank {
         stringResource(R.string.sos_default_description, resolvedPatientName)
@@ -217,7 +229,7 @@ private fun SosWakeContent(
         ) {
             if (latitude != null && longitude != null) {
                 Button(
-                    onClick = { openMapLocation(context, latitude, longitude, resolvedPatientName) },
+                    onClick = { onOpenMap(latitude, longitude, resolvedPatientName) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(58.dp),

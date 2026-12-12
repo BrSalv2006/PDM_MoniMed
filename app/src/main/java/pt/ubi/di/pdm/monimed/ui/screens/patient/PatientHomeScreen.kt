@@ -71,9 +71,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.data.sync.normalizePortuguesePhone
 import pt.ubi.di.pdm.monimed.ui.components.FullScreenIntentWarningCard
 import pt.ubi.di.pdm.monimed.ui.components.SignOutConfirmDialog
 import pt.ubi.di.pdm.monimed.ui.components.SosEmergencyBottomBar
@@ -97,7 +101,6 @@ import java.time.LocalDateTime
 /**
  * Accessible home screen shared by Dependent and Autonomous Patients.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PatientHomeScreen(
     patientName: String,
@@ -146,11 +149,16 @@ fun PatientHomeScreen(
         mutableStateOf(!isIgnoringBatteryOptimizations(context))
     }
     var currentTime by remember { mutableStateOf(LocalDateTime.now()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000L)
+    LaunchedEffect(lifecycleOwner, currentTimeOverride) {
+        if (currentTimeOverride != null) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             currentTime = LocalDateTime.now()
+            while (true) {
+                delay(30.seconds)
+                currentTime = LocalDateTime.now()
+            }
         }
     }
 
@@ -198,10 +206,15 @@ fun PatientHomeScreen(
         var editedFallDetection by remember(fallDetectionEnabled) {
             mutableStateOf(fallDetectionEnabled)
         }
+        val cleanedSosPhone = editedSosPhoneState.text.toString().trim()
+        val normalizedSosPhone = if (cleanedSosPhone.isEmpty()) null else normalizePortuguesePhone(cleanedSosPhone)
+        val isSosPhoneValid = cleanedSosPhone.isEmpty() || normalizedSosPhone != null
+
         fun saveSosAndClose() {
-            val cleaned = editedSosPhoneState.text.toString().trim()
-            if (cleaned != autonomousSosPhone.trim()) {
-                onUpdateSosPhone(cleaned)
+            if (!isSosPhoneValid) return
+            val targetPhone = normalizedSosPhone.orEmpty()
+            if (targetPhone != autonomousSosPhone.trim()) {
+                onUpdateSosPhone(targetPhone)
             }
             if (editedFallDetection != fallDetectionEnabled) {
                 onUpdateFallDetection(editedFallDetection)
@@ -224,6 +237,12 @@ fun PatientHomeScreen(
                     OutlinedTextField(
                         state = editedSosPhoneState,
                         label = { Text(stringResource(R.string.patient_sos_phone_field)) },
+                        isError = !isSosPhoneValid,
+                        supportingText = if (!isSosPhoneValid) {
+                            { Text(stringResource(R.string.auth_error_invalid_phone_format)) }
+                        } else {
+                            null
+                        },
                         lineLimits = TextFieldLineLimits.SingleLine,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Phone,
@@ -271,6 +290,7 @@ fun PatientHomeScreen(
             confirmButton = {
                 Button(
                     onClick = ::saveSosAndClose,
+                    enabled = isSosPhoneValid,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
@@ -302,23 +322,26 @@ fun PatientHomeScreen(
             scope.launch {
                 isVerifyingPin = true
                 pinErrorRes = null
-                when (onVerifyCaregiverPin(entered)) {
-                    CaregiverUnlockResult.Valid -> {
-                        showCaregiverUnlockDialog = false
-                        hasUnsyncedChanges = onCheckPendingUploads()
-                        showSignOutConfirmDialog = true
+                try {
+                    when (onVerifyCaregiverPin(entered)) {
+                        CaregiverUnlockResult.Valid -> {
+                            showCaregiverUnlockDialog = false
+                            hasUnsyncedChanges = onCheckPendingUploads()
+                            showSignOutConfirmDialog = true
+                        }
+                        CaregiverUnlockResult.InvalidCode -> {
+                            pinErrorRes = R.string.dependent_caregiver_unlock_invalid_pin
+                        }
+                        CaregiverUnlockResult.RateLimited -> {
+                            pinErrorRes = R.string.dependent_caregiver_unlock_rate_limited
+                        }
+                        CaregiverUnlockResult.NetworkError -> {
+                            pinErrorRes = R.string.dependent_caregiver_unlock_network_error
+                        }
                     }
-                    CaregiverUnlockResult.InvalidCode -> {
-                        pinErrorRes = R.string.dependent_caregiver_unlock_invalid_pin
-                    }
-                    CaregiverUnlockResult.RateLimited -> {
-                        pinErrorRes = R.string.dependent_caregiver_unlock_rate_limited
-                    }
-                    CaregiverUnlockResult.NetworkError -> {
-                        pinErrorRes = R.string.dependent_caregiver_unlock_network_error
-                    }
+                } finally {
+                    isVerifyingPin = false
                 }
-                isVerifyingPin = false
             }
         }
         AlertDialog(

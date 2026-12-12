@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 import pt.ubi.di.pdm.monimed.MainActivity
 import pt.ubi.di.pdm.monimed.MoniMedApplication
 import pt.ubi.di.pdm.monimed.R
@@ -32,7 +33,7 @@ class MoniMedMessagingService : FirebaseMessagingService() {
         super.onRegistered(installationId)
         try {
             runBlocking {
-                withTimeoutOrNull(REGISTRATION_SYNC_TIMEOUT_MS) {
+                withTimeoutOrNull(REGISTRATION_SYNC_TIMEOUT) {
                     val repo = (applicationContext as MoniMedApplication).repository
                     repo.syncFcmTokenIfCaregiver(installationId)
                 }
@@ -46,11 +47,13 @@ class MoniMedMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
-        if (message.data["type"] == "MISSED_DOSE" && !acceptsMissedDose(message)) {
-            Log.i(TAG, "Skipped missed dose: inactive recipient, unlinked patient or notifications disabled")
+        val type = message.data["type"] ?: return
+        if (type !in setOf("SOS", "MISSED_DOSE", "BP_CRISIS")) return
+        if (!acceptsCaregiverAlert(message)) {
+            Log.i(TAG, "Skipped $type alert: inactive recipient, unlinked patient or notifications disabled")
             return
         }
-        when (message.data["type"]) {
+        when (type) {
             "SOS" -> handleSosPush(message)
             "MISSED_DOSE" -> handleAlertPush(
                 message = message,
@@ -68,18 +71,17 @@ class MoniMedMessagingService : FirebaseMessagingService() {
                 fallbackTitle = getString(R.string.bp_crisis_dialog_title),
                 isUrgent = true
             )
-            else -> return
         }
     }
 
     // Firebase invokes this callback on a worker thread. Finish the recipient check
     // before returning, while the service still has a guaranteed execution window.
-    private fun acceptsMissedDose(message: RemoteMessage): Boolean {
+    private fun acceptsCaregiverAlert(message: RemoteMessage): Boolean {
         val patientId = message.data["patient_id"] ?: return false
         val app = applicationContext as MoniMedApplication
         return try {
             runBlocking {
-                withTimeoutOrNull(5_000L) {
+                withTimeoutOrNull(5.seconds) {
                     val repo = app.repository
                     repo.ensureDatabaseReady()
                     val account = ReminderAccount.resolve(
@@ -89,7 +91,7 @@ class MoniMedMessagingService : FirebaseMessagingService() {
                 } == true
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Unable to verify missed-dose recipient", e)
+            Log.w(TAG, "Unable to verify caregiver alert recipient", e)
             false
         }
     }
@@ -241,7 +243,7 @@ class MoniMedMessagingService : FirebaseMessagingService() {
 
     companion object {
         private const val TAG = "MoniMedMessaging"
-        private const val REGISTRATION_SYNC_TIMEOUT_MS = 8_000L
+        private val REGISTRATION_SYNC_TIMEOUT = 8.seconds
         private const val SOS_PUSH_WAKELOCK_TIMEOUT_MS = 10_000L
         const val CHANNEL_ID_SOS = "monimed_sos"
         const val CHANNEL_ID_MISSED_DOSE = "monimed_missed_dose"

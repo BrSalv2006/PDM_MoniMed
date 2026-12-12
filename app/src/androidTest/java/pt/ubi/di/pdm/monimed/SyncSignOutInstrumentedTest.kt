@@ -25,7 +25,8 @@ class SyncSignOutInstrumentedTest {
     @Test
     fun signOut_clearsAllRoomTablesWithoutQueueingCrudDeletes() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val syncManager = MoniMedSyncManager(context)
+        val testDbName = "monimed_signout_test.db"
+        val syncManager = MoniMedSyncManager(context, dbName = testDbName)
         try {
             syncManager.ensureDatabaseReady()
             val db = syncManager.roomDb

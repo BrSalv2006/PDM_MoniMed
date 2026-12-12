@@ -33,16 +33,6 @@ class FallDetector(
     private var stillnessSamples = 0
     private var activeMotionSamples = 0
 
-    fun reset() {
-        phase = Phase.IDLE
-        freeFallStartedMs = 0L
-        impactTimestampMs = 0L
-        stillnessStartedMs = 0L
-        cooldownUntilMs = Long.MIN_VALUE
-        stillnessSamples = 0
-        activeMotionSamples = 0
-    }
-
     /**
      * Feeds an accelerometer sample `(x, y, z)` in m/s² with monotonic event time in milliseconds.
      * Returns `true` exactly once when a fall is confirmed and enters cooldown.

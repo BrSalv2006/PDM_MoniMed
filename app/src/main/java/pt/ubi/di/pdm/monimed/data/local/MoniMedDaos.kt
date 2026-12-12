@@ -15,9 +15,6 @@ interface UserProfileDao {
 
     @Upsert
     suspend fun upsert(profile: UserProfileEntity)
-
-    @Query("DELETE FROM user_profiles")
-    suspend fun deleteAll()
 }
 
 @Dao
@@ -33,9 +30,6 @@ interface PatientDao {
 
     @Query("DELETE FROM patients WHERE id = :id")
     suspend fun deleteById(id: String)
-
-    @Query("DELETE FROM patients")
-    suspend fun deleteAll()
 }
 
 @Dao
@@ -51,9 +45,6 @@ interface MedicationDao {
 
     @Query("DELETE FROM medications WHERE id = :id")
     suspend fun deleteById(id: String)
-
-    @Query("DELETE FROM medications")
-    suspend fun deleteAll()
 }
 
 @Dao
@@ -72,14 +63,11 @@ interface DoseDao {
 
     @Upsert
     suspend fun upsertAll(doses: List<DoseEntity>)
-
-    @Query("DELETE FROM doses")
-    suspend fun deleteAll()
 }
 
 @Dao
 interface AppointmentDao {
-    @Query("SELECT * FROM appointments ORDER BY date ASC, time ASC")
+    @Query("SELECT * FROM appointments")
     fun observeAll(): Flow<List<AppointmentEntity>>
 
     @Query("SELECT * FROM appointments WHERE id = :id LIMIT 1")
@@ -90,9 +78,6 @@ interface AppointmentDao {
 
     @Query("DELETE FROM appointments WHERE id = :id")
     suspend fun deleteById(id: String)
-
-    @Query("DELETE FROM appointments")
-    suspend fun deleteAll()
 }
 
 @Dao
@@ -108,9 +93,6 @@ interface BloodPressureDao {
 
     @Query("DELETE FROM blood_pressure_records WHERE id = :id")
     suspend fun deleteById(id: String)
-
-    @Query("DELETE FROM blood_pressure_records")
-    suspend fun deleteAll()
 }
 
 @Dao
@@ -129,7 +111,4 @@ interface AlertDao {
 
     @Query("UPDATE alerts SET resolved = 1 WHERE id = :id")
     suspend fun markResolved(id: String)
-
-    @Query("DELETE FROM alerts")
-    suspend fun deleteAll()
 }

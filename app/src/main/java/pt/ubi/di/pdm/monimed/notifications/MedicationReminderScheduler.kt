@@ -21,9 +21,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 import pt.ubi.di.pdm.monimed.MainActivity
 import pt.ubi.di.pdm.monimed.MoniMedApplication
 import pt.ubi.di.pdm.monimed.R
@@ -120,7 +121,7 @@ object MedicationReminderScheduler {
     }
 
     private const val RECEIVER_WAKE_LOCK_TIMEOUT_MS = 12_000L
-    private const val SYNC_FLUSH_WAIT_MS = 6_000L
+    internal val ALARM_HANDLER_TIMEOUT = 7.seconds
     private val reminderLogger = Logger.withTag("MedReminder")
     private val timeNowFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
@@ -318,10 +319,6 @@ object MedicationReminderScheduler {
                 description = context.getString(R.string.missed_dose_alert_description, patient.name, medSummary, slot),
                 timeLabel = context.getString(R.string.sos_time_today, LocalTime.now().format(timeNowFormatter))
             )
-            val deadline = System.currentTimeMillis() + SYNC_FLUSH_WAIT_MS
-            while (System.currentTimeMillis() < deadline && repo.hasPendingUploads()) {
-                delay(250L)
-            }
             return
         }
 
@@ -438,9 +435,15 @@ class MedicationReminderReceiver : BroadcastReceiver() {
             try {
                 try {
                     Logger.withTag("MedReminder").i { "Received $doseDate $slot $stage" }
-                    MedicationReminderScheduler.handleAlarmTrigger(
-                        context, doseDate, slot, stage, intent.getStringExtra(MedicationReminderScheduler.KEY_OWNER)
-                    )
+                    val completed = withTimeoutOrNull(MedicationReminderScheduler.ALARM_HANDLER_TIMEOUT) {
+                        MedicationReminderScheduler.handleAlarmTrigger(
+                            context, doseDate, slot, stage, intent.getStringExtra(MedicationReminderScheduler.KEY_OWNER)
+                        )
+                        true
+                    } ?: false
+                    if (!completed) {
+                        Logger.withTag("MedReminder").w { "Alarm handler timed out for $doseDate $slot $stage" }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -464,15 +467,22 @@ class MedicationReminderBootReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         val isExactAlarmChanged = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
-        if (action != Intent.ACTION_BOOT_COMPLETED && !isExactAlarmChanged) {
+        val shouldRescheduleAlarms = action == Intent.ACTION_BOOT_COMPLETED ||
+            action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+            action == Intent.ACTION_TIMEZONE_CHANGED ||
+            action == Intent.ACTION_TIME_CHANGED ||
+            isExactAlarmChanged
+        if (!shouldRescheduleAlarms) {
             return
         }
+        val shouldRestartFallService = action == Intent.ACTION_BOOT_COMPLETED ||
+            action == Intent.ACTION_MY_PACKAGE_REPLACED
         val pendingResult = goAsync()
         val wakeLock = MedicationReminderScheduler.acquireShortWakeLock(context, "MoniMed::MedBoot")
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 MedicationReminderScheduler.rescheduleFromDatabase(context)
-                if (action == Intent.ACTION_BOOT_COMPLETED) {
+                if (shouldRestartFallService) {
                     val app = context.applicationContext as? MoniMedApplication
                     val repo = app?.repository
                     if (repo != null) {

@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.ui.components.BloodPressureDeleteDialog
 import pt.ubi.di.pdm.monimed.ui.components.BloodPressureRecordCard
 import pt.ubi.di.pdm.monimed.ui.components.SosEmergencyBottomBar
 import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
@@ -46,7 +47,6 @@ import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 /**
  * Historical blood pressure records list for Autonomous Patients.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AutonomousBloodPressureHistoryScreen(
     records: List<BloodPressureUi>,
@@ -58,50 +58,13 @@ fun AutonomousBloodPressureHistoryScreen(
     var pendingDeleteRecord by remember { mutableStateOf<BloodPressureUi?>(null) }
 
     pendingDeleteRecord?.let { record ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteRecord = null },
-            title = {
-                Text(
-                    text = stringResource(R.string.bp_delete_dialog_title),
-                    fontWeight = FontWeight.Bold
-                )
+        BloodPressureDeleteDialog(
+            record = record,
+            onConfirmDelete = {
+                pendingDeleteRecord = null
+                onDeleteBloodPressure?.invoke(record.id)
             },
-            text = {
-                Text(
-                    text = stringResource(
-                        R.string.bp_delete_dialog_body,
-                        record.systolic,
-                        record.diastolic
-                    )
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        pendingDeleteRecord = null
-                        onDeleteBloodPressure?.invoke(record.id)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_delete),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { pendingDeleteRecord = null }) {
-                    Text(
-                        text = stringResource(R.string.action_cancel),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
+            onDismiss = { pendingDeleteRecord = null }
         )
     }
 

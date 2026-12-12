@@ -68,8 +68,7 @@ fun CaregiverMedicationsScreen(
     }
 
     val filteredMedications = remember(medications, selectedPatient) {
-        val patient = selectedPatient
-        if (patient == null) medications else medications.filter { it.patientId == patient.id }
+        if (selectedPatient == null) medications else medications.filter { it.patientId == selectedPatient.id }
     }
 
     val statusColors = LocalMoniMedStatusColors.current
@@ -79,12 +78,14 @@ fun CaregiverMedicationsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = moniMedSafeContentInsets,
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { onAddMedication(selectedPatient?.id) },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ) {
-                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.medications_add_cd))
+            if (patients.isNotEmpty()) {
+                FloatingActionButton(
+                    onClick = { onAddMedication(selectedPatient?.id) },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.medications_add_cd))
+                }
             }
         }
     ) { innerPadding ->

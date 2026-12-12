@@ -113,9 +113,10 @@ Deno.serve(async (req: Request) => {
 
   const { data: verifiedAlert, error: alertError } = await supabase
     .from('alerts')
-    .select('id, patient_id, type, latitude, longitude')
+    .select('id, patient_id, type, title, description, time_label, latitude, longitude')
     .eq('id', payload.record.id)
     .eq('patient_id', payload.record.patient_id)
+    .eq('resolved', false)
     .in('type', ['SOS', 'MISSED_DOSE', 'BP_CRISIS'])
     .single();
 
@@ -166,12 +167,12 @@ Deno.serve(async (req: Request) => {
           },
           data: {
             type: verifiedAlert.type,
-            alert_id: payload.record.id,
-            patient_id: patient.id,
-            patient_name: patient.name,
-            title: payload.record.title,
-            description: payload.record.description,
-            time_label: payload.record.time_label,
+            alert_id: String(verifiedAlert.id),
+            patient_id: String(patient.id),
+            patient_name: String(patient.name ?? ''),
+            title: String(verifiedAlert.title ?? ''),
+            description: String(verifiedAlert.description ?? '').slice(0, 1500),
+            time_label: String(verifiedAlert.time_label ?? ''),
             ...(verifiedAlert.latitude != null && verifiedAlert.longitude != null
               ? {
                   latitude: String(verifiedAlert.latitude),
@@ -187,16 +188,16 @@ Deno.serve(async (req: Request) => {
   const fcmBody = await fcmRes.json().catch(() => null);
   if (!fcmRes.ok) {
     const details = fcmBody?.error?.details;
-    const isStaleToken =
+    const errorMsg = String(fcmBody?.error?.message ?? '').toLowerCase();
+    const isUnregistered =
       fcmBody?.error?.status === 'UNREGISTERED' ||
-      fcmBody?.error?.status === 'INVALID_ARGUMENT' ||
       (Array.isArray(details) &&
-        details.some(
-          (d: { errorCode?: string }) =>
-            d?.errorCode === 'UNREGISTERED' || d?.errorCode === 'INVALID_ARGUMENT',
-        ));
+        details.some((d: { errorCode?: string }) => d?.errorCode === 'UNREGISTERED'));
+    const isInvalidTokenArgument =
+      fcmBody?.error?.status === 'INVALID_ARGUMENT' &&
+      (errorMsg.includes('registration token') || errorMsg.includes('fid'));
 
-    if (isStaleToken) {
+    if (isUnregistered || isInvalidTokenArgument) {
       await supabase
         .from('user_profiles')
         .update({ fcm_token: null })

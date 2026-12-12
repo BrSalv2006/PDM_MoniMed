@@ -40,11 +40,10 @@ import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 /**
  * Appointments management screen for Autonomous Patients.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AutonomousAppointmentsScreen(
     appointments: List<AppointmentUi>,
-    onAddAppointment: () -> Unit,
+    onAddAppointment: (() -> Unit)?,
     onEditAppointment: (AppointmentUi) -> Unit,
     onDeleteAppointment: (String) -> Unit,
     onOpenSos: () -> Unit,
@@ -70,12 +69,14 @@ fun AutonomousAppointmentsScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = onAddAppointment,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ) {
-                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.appointments_add_cd))
+            if (onAddAppointment != null) {
+                FloatingActionButton(
+                    onClick = onAddAppointment,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.appointments_add_cd))
+                }
             }
         },
         bottomBar = {

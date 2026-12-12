@@ -56,8 +56,10 @@ internal fun MoniMedRepositoryContract.observeScheduledMedications(today: LocalD
         medications.map { med ->
             val doses = taken[med.id].orEmpty()
             med.toUi(doses.filter { it.doseDate == today.toString() }).copy(
-                takenSlotsByDate = doses.groupBy { LocalDate.parse(it.doseDate) }
-                    .mapValues { (_, rows) -> rows.map { it.scheduledTime }.toSet() }
+                takenSlotsByDate = doses.mapNotNull { row ->
+                    runCatching { LocalDate.parse(row.doseDate) }.getOrNull()?.let { it to row.scheduledTime }
+                }.groupBy({ it.first }, { it.second })
+                    .mapValues { entry -> entry.value.toSet() }
             )
         }
     }

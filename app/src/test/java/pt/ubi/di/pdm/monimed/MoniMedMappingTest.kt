@@ -400,4 +400,69 @@ class MoniMedMappingTest {
         assertEquals(40.2788, withCoords.latitude ?: 0.0, 0.0001)
         assertEquals(-7.5042, withCoords.longitude ?: 0.0, 0.0001)
     }
+
+    @Test
+    fun `due medication window crosses midnight cleanly in both directions`() {
+        val lateMed = MedicationUi(
+            id = "med-midnight-1",
+            patientId = "pat-1",
+            name = "Melatonina",
+            dosage = "2mg",
+            schedules = listOf("23:30"),
+            currentStock = 10,
+            minimumStock = 2
+        )
+        val earlySlot = findCurrentDueMedicationSlot(
+            listOf(lateMed),
+            java.time.LocalDateTime.of(2026, 12, 12, 0, 30)
+        )
+        assertEquals("23:30", earlySlot?.slot)
+        assertEquals(LocalDate.of(2026, 12, 11), earlySlot?.scheduledAt?.toLocalDate())
+
+        val midnightMed = lateMed.copy(schedules = listOf("00:15"))
+        val preMidnightSlot = findCurrentDueMedicationSlot(
+            listOf(midnightMed),
+            java.time.LocalDateTime.of(2026, 12, 11, 23, 50)
+        )
+        assertEquals("00:15", preMidnightSlot?.slot)
+        assertEquals(LocalDate.of(2026, 12, 12), preMidnightSlot?.scheduledAt?.toLocalDate())
+    }
+
+    @Test
+    fun `reminder scheduler filters MISSED_120M only, renews tomorrow+1, and records dueKeys`() {
+        val med = MedicationUi(
+            id = "med-ren-1",
+            patientId = "pat-1",
+            name = "Aspirina",
+            dosage = "100mg",
+            schedules = listOf("08:00"),
+            currentStock = 10,
+            minimumStock = 2,
+            takenSlotsByDate = mapOf(
+                LocalDate.of(2026, 12, 11) to setOf("08:00"),
+                LocalDate.of(2026, 12, 12) to setOf("08:00")
+            )
+        )
+        val now = ZonedDateTime.of(LocalDate.of(2026, 12, 11), LocalTime.of(10, 0), ZoneId.of("Europe/Lisbon"))
+        val dueKeys = mutableSetOf<String>()
+        val targets = MedicationReminderScheduler.buildUpcomingTargets(
+            medications = listOf(med),
+            now = now,
+            dueKeys = dueKeys,
+            stages = listOf(MedicationReminderStage.MISSED_120M)
+        )
+
+        // Today & tomorrow taken -> schedules tomorrow+1 (2026-12-13) renewal
+        assertTrue(targets.any { it.doseDate == "2026-12-13" && it.stage == MedicationReminderStage.MISSED_120M })
+        assertTrue(targets.all { it.stage == MedicationReminderStage.MISSED_120M })
+        // Yesterday 08:00 + 120m was in the past -> captured in dueKeys
+        assertTrue(dueKeys.contains("2026-12-10|08:00|120"))
+    }
+
+    @Test
+    fun `MoniMedConverters toStringList handles malformed JSON safely`() {
+        val converters = pt.ubi.di.pdm.monimed.data.local.MoniMedConverters()
+        assertEquals(emptyList<String>(), converters.toStringList("{invalid-json"))
+        assertEquals(listOf("08:00", "20:00"), converters.toStringList("[\"08:00\",\"20:00\"]"))
+    }
 }

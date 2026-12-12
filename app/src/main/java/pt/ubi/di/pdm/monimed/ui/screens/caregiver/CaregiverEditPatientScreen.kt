@@ -54,7 +54,6 @@ import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 /**
  * Caregiver form for adding or editing a dependent patient.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaregiverEditPatientScreen(
     onSave: (name: String, age: Int, address: String, phone: String) -> Unit,

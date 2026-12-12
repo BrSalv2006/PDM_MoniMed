@@ -14,8 +14,8 @@ import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.exceptions.RestException
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -34,8 +34,9 @@ import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.data.repository.AccountRoleMismatchException
 import pt.ubi.di.pdm.monimed.data.repository.CaregiverPinRateLimitedException
 import pt.ubi.di.pdm.monimed.data.repository.MoniMedRepositoryContract
+import pt.ubi.di.pdm.monimed.data.repository.parseAppointmentDate
+import pt.ubi.di.pdm.monimed.data.repository.parseAppointmentTime
 import pt.ubi.di.pdm.monimed.data.repository.suspendRunCatching
-import pt.ubi.di.pdm.monimed.data.repository.toUi
 import pt.ubi.di.pdm.monimed.data.sync.normalizePortuguesePhone
 import pt.ubi.di.pdm.monimed.ui.state.ActiveSessionRole
 import pt.ubi.di.pdm.monimed.ui.state.AlertUi
@@ -51,6 +52,8 @@ import pt.ubi.di.pdm.monimed.ui.state.TIME_SLOT_FORMATTER
 import pt.ubi.di.pdm.monimed.ui.state.UiText
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
+import kotlin.time.Duration.Companion.milliseconds
 import pt.ubi.di.pdm.monimed.ui.state.observeScheduledMedications
 import pt.ubi.di.pdm.monimed.notifications.ReminderAccount
 
@@ -69,6 +72,12 @@ class MoniMedViewModel(
     private val explicitSignOut: StateFlow<Boolean> =
         savedStateHandle.getStateFlow(KEY_EXPLICIT_SIGN_OUT, false)
     private val hasLoadedLocalRole = MutableStateFlow(false)
+    private val _hasLoadedPatients = MutableStateFlow(false)
+    val hasLoadedPatients: StateFlow<Boolean> = _hasLoadedPatients.asStateFlow()
+    private val _hasLoadedMedications = MutableStateFlow(false)
+    val hasLoadedMedications: StateFlow<Boolean> = _hasLoadedMedications.asStateFlow()
+    private val _hasLoadedAppointments = MutableStateFlow(false)
+    val hasLoadedAppointments: StateFlow<Boolean> = _hasLoadedAppointments.asStateFlow()
     private val isAuthTransitionInProgress = MutableStateFlow(false)
     private var activeSignOutJob: Job? = null
     private var activeAuthJob: Job? = null
@@ -103,7 +112,7 @@ class MoniMedViewModel(
         hasLoadedLocalRole.value = true
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.Eagerly,
         initialValue = ActiveSessionRole.DISCONNECTED
     )
 
@@ -159,20 +168,36 @@ class MoniMedViewModel(
             )
         )
 
-    val patients: StateFlow<List<PatientUi>> = repository.observePatients().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList()
-    )
+    val patients: StateFlow<List<PatientUi>> = repository.observePatients()
+        .onEach { _hasLoadedPatients.value = true }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
 
     internal val reminderAccount = combine(
         repository.observeCurrentProfile(), patients
     ) { profile, rows -> ReminderAccount.resolve(profile, rows) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    private val minuteClockFlow = flow {
+        while (true) {
+            val now = LocalDateTime.now()
+            emit(now)
+            val today = now.toLocalDate().toString()
+            if (currentDateFlow.value != today) {
+                savedStateHandle[KEY_CURRENT_DATE] = today
+            }
+            delay((60_000L - Math.floorMod(System.currentTimeMillis(), 60_000L)).milliseconds)
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val medications: StateFlow<List<MedicationUi>> = currentDateFlow.flatMapLatest { date ->
         repository.observeScheduledMedications(LocalDate.parse(date))
+    }.onEach {
+        _hasLoadedMedications.value = true
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -181,17 +206,21 @@ class MoniMedViewModel(
 
     private val appointmentRefresh = MutableStateFlow(0L)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     val appointments: StateFlow<List<AppointmentUi>> = combine(
+        repository.observeAppointments(),
         appointmentRefresh,
-        flow {
-            while (true) {
-                emit(Unit)
-                delay(60_000L - Math.floorMod(System.currentTimeMillis(), 60_000L))
-            }
+        minuteClockFlow
+    ) { rows, _, now ->
+        val cutoff = now.truncatedTo(ChronoUnit.MINUTES)
+        rows.map { row ->
+            val parsedDate = parseAppointmentDate(row.date)
+            val parsedTime = parseAppointmentTime(row.time)
+            val upcoming = parsedDate != null && parsedTime != null &&
+                parsedDate.atTime(parsedTime) >= cutoff
+            if (row.isUpcoming == upcoming) row else row.copy(isUpcoming = upcoming)
         }
-    ) { refresh, _ -> refresh }.flatMapLatest {
-        repository.observeAppointments()
+    }.onEach {
+        _hasLoadedAppointments.value = true
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -318,7 +347,9 @@ class MoniMedViewModel(
                     )
                 }
             } finally {
-                isAuthTransitionInProgress.value = false
+                if (activeAuthJob === currentCoroutineContext()[Job]) {
+                    isAuthTransitionInProgress.value = false
+                }
             }
         }
     }
@@ -381,7 +412,9 @@ class MoniMedViewModel(
                     )
                 }
             } finally {
-                isAuthTransitionInProgress.value = false
+                if (activeAuthJob === currentCoroutineContext()[Job]) {
+                    isAuthTransitionInProgress.value = false
+                }
             }
         }
     }
@@ -431,7 +464,9 @@ class MoniMedViewModel(
                     )
                 }
             } finally {
-                isAuthTransitionInProgress.value = false
+                if (activeAuthJob === currentCoroutineContext()[Job]) {
+                    isAuthTransitionInProgress.value = false
+                }
             }
         }
     }
@@ -458,7 +493,9 @@ class MoniMedViewModel(
                     )
                 }
             } finally {
-                isAuthTransitionInProgress.value = false
+                if (activeAuthJob === currentCoroutineContext()[Job]) {
+                    isAuthTransitionInProgress.value = false
+                }
             }
         }
     }
@@ -492,13 +529,15 @@ class MoniMedViewModel(
                     )
                 }
             } finally {
-                isAuthTransitionInProgress.value = false
+                if (activeAuthJob === currentCoroutineContext()[Job]) {
+                    isAuthTransitionInProgress.value = false
+                }
             }
         }
     }
 
     suspend fun hasPendingUploads(): Boolean =
-        repository.hasPendingUploads()
+        suspendRunCatching { repository.hasPendingUploads() }.getOrDefault(false)
 
     suspend fun verifyCaregiverPin(code: String): CaregiverUnlockResult {
         val cleanCode = code.trim()
@@ -581,8 +620,7 @@ class MoniMedViewModel(
         schedules: List<String>,
         currentStock: Int,
         minimumStock: Int,
-        isActive: Boolean = true,
-        onSaved: () -> Unit = {}
+        isActive: Boolean = true
     ) {
         launchSafely {
             repository.saveMedication(
@@ -595,7 +633,6 @@ class MoniMedViewModel(
                 minimumStock = minimumStock,
                 isActive = isActive
             )
-            onSaved()
         }
     }
 

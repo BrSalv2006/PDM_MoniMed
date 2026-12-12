@@ -34,7 +34,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,17 +42,14 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimeInput
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +66,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.data.repository.parseAppointmentDateMillisOrToday
+import pt.ubi.di.pdm.monimed.ui.components.MoniMedTimePickerDialog
 import pt.ubi.di.pdm.monimed.ui.components.PatientDropdownSelector
 import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
@@ -85,7 +82,6 @@ import java.util.Locale
 /**
  * Shared appointment creation and editing form for both Caregivers and Autonomous Patients.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppointmentFormScreen(
     onSave: (
@@ -105,12 +101,11 @@ fun AppointmentFormScreen(
 ) {
     val isEditing = existingAppointment != null
 
-    var selectedPatient by remember(patients, existingAppointment, initialPatientId) {
-        mutableStateOf(
-            patients.firstOrNull { it.id == existingAppointment?.patientId }
-                ?: patients.firstOrNull { it.id == initialPatientId }
-                ?: patients.firstOrNull()
-        )
+    var selectedPatientId by rememberSaveable(existingAppointment?.id, initialPatientId) {
+        mutableStateOf(existingAppointment?.patientId ?: initialPatientId)
+    }
+    val selectedPatient = remember(patients, selectedPatientId) {
+        patients.firstOrNull { it.id == selectedPatientId } ?: patients.firstOrNull()
     }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
@@ -143,7 +138,7 @@ fun AppointmentFormScreen(
                                     .atZone(ZoneOffset.UTC)
                                     .toLocalDate()
                                 dateState.setTextAndPlaceCursorAtEnd(
-                                    picked.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                                    picked.format(APPOINTMENT_DATE_FORMATTER)
                                 )
                             }
                             showDatePicker = false
@@ -169,52 +164,17 @@ fun AppointmentFormScreen(
             val currentTime = timeState.text.toString()
             val parsedHour = currentTime.substringBefore(":").toIntOrNull()?.coerceIn(0, 23) ?: 10
             val parsedMinute = currentTime.substringAfter(":", "0").toIntOrNull()?.coerceIn(0, 59) ?: 0
-            val timePickerState = rememberTimePickerState(
+            MoniMedTimePickerDialog(
+                title = stringResource(R.string.appointment_form_select_time),
+                confirmText = stringResource(R.string.action_confirm),
                 initialHour = parsedHour,
                 initialMinute = parsedMinute,
-                is24Hour = true
+                onConfirm = { formatted ->
+                    timeState.setTextAndPlaceCursorAtEnd(formatted)
+                    showTimePicker = false
+                },
+                onDismiss = { showTimePicker = false }
             )
-            var showDial by remember { mutableStateOf(true) }
-            TimePickerDialog(
-                onDismissRequest = { showTimePicker = false },
-                title = { Text(stringResource(R.string.appointment_form_select_time)) },
-                modeToggleButton = {
-                    IconButton(onClick = { showDial = !showDial }) {
-                        Icon(
-                            imageVector = if (showDial) Icons.Default.Keyboard else Icons.Default.Schedule,
-                            contentDescription = stringResource(R.string.appointment_form_time_mode_toggle_cd)
-                        )
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            timeState.setTextAndPlaceCursorAtEnd(
-                                String.format(
-                                    Locale.ROOT,
-                                    "%02d:%02d",
-                                    timePickerState.hour,
-                                    timePickerState.minute
-                                )
-                            )
-                            showTimePicker = false
-                        }
-                    ) {
-                        Text(stringResource(R.string.action_confirm))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showTimePicker = false }) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                }
-            ) {
-                if (showDial) {
-                    TimePicker(state = timePickerState)
-                } else {
-                    TimeInput(state = timePickerState)
-                }
-            }
         }
 
         Scaffold(
@@ -262,7 +222,7 @@ fun AppointmentFormScreen(
                     PatientDropdownSelector(
                         patients = patients,
                         selectedPatient = selectedPatient,
-                        onPatientSelected = { selectedPatient = it }
+                        onPatientSelected = { selectedPatientId = it.id }
                     )
                 }
 
@@ -416,6 +376,8 @@ private fun AppointmentPickerField(
         )
     }
 }
+
+private val APPOINTMENT_DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT)
 
 @Preview(showBackground = true)
 @Composable

@@ -3,6 +3,7 @@ package pt.ubi.di.pdm.monimed.ui.screens.caregiver
 import android.app.NotificationManager
 import android.content.ClipData
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,7 +26,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +61,7 @@ import pt.ubi.di.pdm.monimed.ui.components.isIgnoringBatteryOptimizations
 import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.components.openBatteryOptimizationSettings
+import pt.ubi.di.pdm.monimed.ui.components.openOverlayPermissionSettings
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.CaregiverSettingsUi
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
@@ -69,7 +70,6 @@ import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 /**
  * Caregiver account settings, pairing PIN sharing, fall-detection toggle, and SOS notification permissions.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaregiverSettingsScreen(
     settings: CaregiverSettingsUi,
@@ -101,6 +101,9 @@ fun CaregiverSettingsScreen(
             }
         )
     }
+    var needsOverlayPermission by remember {
+        mutableStateOf(!Settings.canDrawOverlays(context))
+    }
     var needsBatteryExemption by remember {
         mutableStateOf(!isIgnoringBatteryOptimizations(context))
     }
@@ -110,6 +113,7 @@ fun CaregiverSettingsScreen(
             val nm = context.getSystemService(NotificationManager::class.java)
             needsFullScreenIntentPermission = nm != null && !nm.canUseFullScreenIntent()
         }
+        needsOverlayPermission = !Settings.canDrawOverlays(context)
         needsBatteryExemption = !isIgnoringBatteryOptimizations(context)
     }
 
@@ -225,7 +229,7 @@ fun CaregiverSettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
+                        .clickable(enabled = settings.caregiverCode.isNotBlank()) {
                             val pinLabel = settings.formattedCode
                             scope.launch {
                                 clipboard.setClipEntry(
@@ -282,6 +286,15 @@ fun CaregiverSettingsScreen(
                     title = stringResource(R.string.settings_fsi_title),
                     body = stringResource(R.string.settings_fsi_description),
                     buttonText = stringResource(R.string.settings_fsi_button)
+                )
+            }
+
+            if (needsOverlayPermission) {
+                FullScreenIntentWarningCard(
+                    title = stringResource(R.string.permissions_item_overlay_title),
+                    body = stringResource(R.string.permissions_item_overlay_caregiver_desc),
+                    buttonText = stringResource(R.string.fall_overlay_prompt_button),
+                    onGrantClick = { openOverlayPermissionSettings(context) }
                 )
             }
 

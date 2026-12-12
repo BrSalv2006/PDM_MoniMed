@@ -428,6 +428,10 @@
     <string name="permissions_item_battery_desc">Impede o Android de suspender a app ou bloquear alertas SOS em segundo plano.</string>
     <string name="battery_warning_title">Otimização de Bateria Ativa</string>
     <string name="battery_warning_body">Permita utilização de bateria sem restrições para garantir o envio e receção fiável de alertas SOS em segundo plano.</string>
+    <string name="notification_channel_sos_sync_name">Sincronização de Alertas SOS</string>
+    <string name="notification_channel_sos_sync_description">Mantém o envio em segundo plano de alertas pendentes quando a ligação regressa.</string>
+    <string name="dashboard_alerts_show_all">Ver todos (%1$d)</string>
+    <string name="dashboard_alerts_show_less">Ver menos</string>
     <string name="battery_warning_button">Desativar Restrição</string>
     <string name="permissions_item_exact_alarm_title">Alarmes à hora exata</string>
     <string name="permissions_item_exact_alarm_desc">Garante lembretes de medicação no minuto certo.</string>

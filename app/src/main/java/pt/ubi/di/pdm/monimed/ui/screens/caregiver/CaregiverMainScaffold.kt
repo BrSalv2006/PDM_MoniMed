@@ -127,13 +127,18 @@ fun CaregiverMainScaffold(
     onToggleMedicationTaken: (MedicationUi, slot: String?) -> Unit = { _, _ -> },
     onRecordBloodPressure: (patientId: String, systolic: Int, diastolic: Int) -> Unit = { _, _, _ -> },
     onDeleteBloodPressure: (id: String) -> Unit = {},
+    hasLoadedPatients: Boolean = true,
+    hasLoadedMedications: Boolean = true,
+    hasLoadedAppointments: Boolean = true,
     notificationSettings: @Composable () -> Unit = {}
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(CaregiverTab.HOME) }
     val backStack = rememberNavBackStack(CaregiverNavSavedStateConfig, CaregiverRoute.Tabs)
 
     fun pushRoute(route: CaregiverRoute) {
-        backStack.add(route)
+        if (backStack.lastOrNull() != route) {
+            backStack.add(route)
+        }
     }
 
     fun popRoute() {
@@ -200,11 +205,19 @@ fun CaregiverMainScaffold(
     }
 
     val patientSummaries = remember(patients, validMedications, validAlerts) {
+        val medCounts = validMedications.asSequence()
+            .filter { it.isActive }
+            .groupingBy { it.patientId }
+            .eachCount()
+        val alertCounts = validAlerts.asSequence()
+            .filter { !it.resolved }
+            .groupingBy { it.patientId }
+            .eachCount()
         patients.map { patient ->
             PatientSummaryUi(
                 patient = patient,
-                totalMedications = validMedications.count { it.patientId == patient.id && it.isActive },
-                totalAlerts = validAlerts.count { it.patientId == patient.id && !it.resolved }
+                totalMedications = medCounts[patient.id] ?: 0,
+                totalAlerts = alertCounts[patient.id] ?: 0
             )
         }
     }
@@ -310,9 +323,9 @@ fun CaregiverMainScaffold(
 
             entry<CaregiverRoute.EditPatient> { route ->
                 val existing = route.patientId?.let { id -> patients.firstOrNull { it.id == id } }
-                if (route.patientId != null && existing == null) {
+                if (route.patientId != null && existing == null && hasLoadedPatients) {
                     LaunchedEffect(route) { popRoute() }
-                } else {
+                } else if (route.patientId == null || existing != null) {
                     CaregiverEditPatientScreen(
                         existingPatient = existing,
                         onSave = { name, age, address, phone ->
@@ -326,9 +339,9 @@ fun CaregiverMainScaffold(
 
             entry<CaregiverRoute.ViewMedication> { route ->
                 val medication = medications.firstOrNull { it.id == route.medicationId }
-                if (medication == null) {
+                if (medication == null && hasLoadedMedications) {
                     LaunchedEffect(route) { popRoute() }
-                } else {
+                } else if (medication != null) {
                     val patientName = patients.firstOrNull { it.id == medication.patientId }?.name
                         ?: stringResource(R.string.label_patient_default)
                     CaregiverMedicationDetailScreen(
@@ -356,9 +369,9 @@ fun CaregiverMainScaffold(
                 val existing = route.medicationId?.let { id ->
                     medications.firstOrNull { it.id == id }
                 }
-                if (route.medicationId != null && existing == null) {
+                if (route.medicationId != null && existing == null && hasLoadedMedications) {
                     LaunchedEffect(route) { popRoute() }
-                } else {
+                } else if (route.medicationId == null || existing != null) {
                     CaregiverEditMedicationScreen(
                         existingMedication = existing,
                         patients = patients,
@@ -385,9 +398,9 @@ fun CaregiverMainScaffold(
                 val existing = route.appointmentId?.let { id ->
                     appointments.firstOrNull { it.id == id }
                 }
-                if (route.appointmentId != null && existing == null) {
+                if (route.appointmentId != null && existing == null && hasLoadedAppointments) {
                     LaunchedEffect(route) { popRoute() }
-                } else {
+                } else if (route.appointmentId == null || existing != null) {
                     AppointmentFormScreen(
                         existingAppointment = existing,
                         patients = patients,

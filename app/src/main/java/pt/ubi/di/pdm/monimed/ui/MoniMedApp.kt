@@ -1,8 +1,10 @@
 package pt.ubi.di.pdm.monimed.ui
 
 import android.Manifest
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.edit
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -150,6 +152,9 @@ fun MoniMedApp(
     val caregiverSettings by viewModel.caregiverSettings.collectAsStateWithLifecycle()
     val autonomousProfile by viewModel.autonomousProfile.collectAsStateWithLifecycle()
     val patients by viewModel.patients.collectAsStateWithLifecycle()
+    val hasLoadedPatients by viewModel.hasLoadedPatients.collectAsStateWithLifecycle()
+    val hasLoadedMedications by viewModel.hasLoadedMedications.collectAsStateWithLifecycle()
+    val hasLoadedAppointments by viewModel.hasLoadedAppointments.collectAsStateWithLifecycle()
     val medications by viewModel.medications.collectAsStateWithLifecycle()
     val reminderAccount by viewModel.reminderAccount.collectAsStateWithLifecycle()
     val appointments by viewModel.appointments.collectAsStateWithLifecycle()
@@ -175,8 +180,15 @@ fun MoniMedApp(
         null
     }
 
-    var runtimePromptedForRole by rememberSaveable { mutableStateOf<String?>(null) }
-    var onboardingDismissedForRole by rememberSaveable { mutableStateOf<String?>(null) }
+    val onboardingPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences(ONBOARDING_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    var runtimePromptedForRole by rememberSaveable {
+        mutableStateOf(onboardingPrefs.getString(KEY_RUNTIME_PROMPTED_ROLE, null))
+    }
+    var onboardingDismissedForRole by rememberSaveable {
+        mutableStateOf(onboardingPrefs.getString(KEY_ONBOARDING_DISMISSED_ROLE, null))
+    }
     var showPermissionOnboardingDialog by rememberSaveable { mutableStateOf(false) }
     var specialPermissionsState by remember {
         mutableStateOf(readSpecialPermissionsState(context, activeSessionRole))
@@ -215,7 +227,7 @@ fun MoniMedApp(
     }
 
     fun popAuthRoute() {
-        viewModel.clearAuthMessages()
+        viewModel.cancelOtpChallenge()
         if (authBackStack.size > 1) {
             authBackStack.removeAt(authBackStack.lastIndex)
         }
@@ -235,11 +247,17 @@ fun MoniMedApp(
         }
     }
 
-    LaunchedEffect(activeSessionRole) {
+    LaunchedEffect(activeSessionRole, initializing) {
         when (activeSessionRole) {
             ActiveSessionRole.DISCONNECTED -> {
-                runtimePromptedForRole = null
-                onboardingDismissedForRole = null
+                if (!initializing) {
+                    runtimePromptedForRole = null
+                    onboardingDismissedForRole = null
+                    onboardingPrefs.edit {
+                        remove(KEY_RUNTIME_PROMPTED_ROLE)
+                        remove(KEY_ONBOARDING_DISMISSED_ROLE)
+                    }
+                }
                 showPermissionOnboardingDialog = false
                 patientBackStack.clear()
                 patientBackStack.add(PatientRoute.Home)
@@ -253,6 +271,7 @@ fun MoniMedApp(
                 val missingRuntime = collectMissingRuntimePermissions(context, activeSessionRole)
                 if (missingRuntime.isNotEmpty() && runtimePromptedForRole != activeSessionRole.name) {
                     runtimePromptedForRole = activeSessionRole.name
+                    onboardingPrefs.edit { putString(KEY_RUNTIME_PROMPTED_ROLE, activeSessionRole.name) }
                     runtimePermissionsLauncher.launch(missingRuntime.toTypedArray())
                 } else {
                     refreshSpecialPermissionsAndMaybeShow(activeSessionRole)
@@ -299,9 +318,13 @@ fun MoniMedApp(
     LaunchedEffect(initializing, activeSessionRole, account, medications) {
         if (initializing) return@LaunchedEffect
         if (activeSessionRole == ActiveSessionRole.DISCONNECTED) {
-            MedicationReminderScheduler.syncAlarms(context, emptyList(), null)
+            withContext(Dispatchers.IO) {
+                MedicationReminderScheduler.syncAlarms(context, emptyList(), null)
+            }
         } else if (account != null && account.patients.isNotEmpty() && medications.isNotEmpty()) {
-            MedicationReminderScheduler.syncAlarms(context, medications, account)
+            withContext(Dispatchers.IO) {
+                MedicationReminderScheduler.syncAlarms(context, medications, account)
+            }
         } else {
             // Empty initial StateFlow values must not erase saved alarms while Room loads.
             try {
@@ -330,6 +353,7 @@ fun MoniMedApp(
             state = specialPermissionsState,
             onDismiss = {
                 onboardingDismissedForRole = activeSessionRole.name
+                onboardingPrefs.edit { putString(KEY_ONBOARDING_DISMISSED_ROLE, activeSessionRole.name) }
                 showPermissionOnboardingDialog = false
             }
         )
@@ -340,7 +364,7 @@ fun MoniMedApp(
         val pending = authState.pendingOtp
         val topRoute = authBackStack.lastOrNull()
         if (pending != null && topRoute !is AuthRoute.VerifyOtp) {
-            authBackStack.add(AuthRoute.VerifyOtp(isAutonomous = pending.isAutonomous))
+            authBackStack.pushUnique(AuthRoute.VerifyOtp(isAutonomous = pending.isAutonomous))
         } else if (pending == null && topRoute is AuthRoute.VerifyOtp) {
             authBackStack.removeAt(authBackStack.lastIndex)
         }
@@ -355,11 +379,7 @@ fun MoniMedApp(
                 modifier = modifier,
                 backStack = authBackStack,
                 onBack = {
-                    if (authBackStack.lastOrNull() is AuthRoute.VerifyOtp) {
-                        viewModel.cancelOtpChallenge()
-                    } else {
-                        viewModel.clearAuthMessages()
-                    }
+                    viewModel.cancelOtpChallenge()
                     if (authBackStack.size > 1) {
                         authBackStack.removeAt(authBackStack.lastIndex)
                     }
@@ -373,15 +393,15 @@ fun MoniMedApp(
                         RoleSelectionScreen(
                             onSelectDependentPatient = {
                                 viewModel.clearAuthMessages()
-                                authBackStack.add(AuthRoute.PatientPin)
+                                authBackStack.pushUnique(AuthRoute.PatientPin)
                             },
                             onSelectAutonomousPatient = {
                                 viewModel.clearAuthMessages()
-                                authBackStack.add(AuthRoute.Login(isAutonomous = true))
+                                authBackStack.pushUnique(AuthRoute.Login(isAutonomous = true))
                             },
                             onSelectCaregiver = {
                                 viewModel.clearAuthMessages()
-                                authBackStack.add(AuthRoute.Login(isAutonomous = false))
+                                authBackStack.pushUnique(AuthRoute.Login(isAutonomous = false))
                             }
                         )
                     }
@@ -406,7 +426,7 @@ fun MoniMedApp(
                             },
                             onCreateAccount = {
                                 viewModel.clearAuthMessages()
-                                authBackStack.add(AuthRoute.Register(isAutonomous = route.isAutonomous))
+                                authBackStack.pushUnique(AuthRoute.Register(isAutonomous = route.isAutonomous))
                             },
                             onNavigateBack = ::popAuthRoute
                         )
@@ -486,6 +506,9 @@ fun MoniMedApp(
                 onToggleMedicationTaken = viewModel::toggleMedicationTaken,
                 onRecordBloodPressure = viewModel::recordBloodPressure,
                 onDeleteBloodPressure = viewModel::deleteBloodPressure,
+                hasLoadedPatients = hasLoadedPatients,
+                hasLoadedMedications = hasLoadedMedications,
+                hasLoadedAppointments = hasLoadedAppointments,
                 onSignOut = viewModel::signOut
             )
         }
@@ -555,13 +578,13 @@ fun MoniMedApp(
                             medications = patientMeds,
                             nextAppointment = patientAppointments.firstOrNull { it.isUpcoming },
                             latestBloodPressure = patientBp.firstOrNull(),
-                            onOpenMedications = { patientBackStack.add(PatientRoute.Medications) },
+                            onOpenMedications = { patientBackStack.pushUnique(PatientRoute.Medications) },
                             onMarkNextDoseGroup = { slot, meds -> viewModel.markDosesForSlot(slot, meds) },
-                            onOpenBloodPressure = { patientBackStack.add(PatientRoute.BloodPressure) },
+                            onOpenBloodPressure = { patientBackStack.pushUnique(PatientRoute.BloodPressure) },
                             onOpenAppointments = {
-                                patientBackStack.add(PatientRoute.AutonomousAppointments)
+                                patientBackStack.pushUnique(PatientRoute.AutonomousAppointments)
                             },
-                            onOpenSos = { patientBackStack.add(PatientRoute.Sos) },
+                            onOpenSos = { patientBackStack.pushUnique(PatientRoute.Sos) },
                             onUpdateSosPhone = viewModel::updateAutonomousSosPhone,
                             onUpdateFallDetection = viewModel::updateAutonomousFallDetection,
                             onVerifyCaregiverPin = viewModel::verifyCaregiverPin,
@@ -575,16 +598,16 @@ fun MoniMedApp(
                             medications = patientMeds,
                             onToggleTaken = { med, slot -> viewModel.toggleMedicationTaken(med, slot) },
                             onAddMedication = if (isAutonomous && patientId != null) {
-                                { patientBackStack.add(PatientRoute.AutonomousEditMedication(null)) }
+                                { patientBackStack.pushUnique(PatientRoute.AutonomousEditMedication(null)) }
                             } else {
                                 null
                             },
                             onEditMedication = if (isAutonomous) {
-                                { med -> patientBackStack.add(PatientRoute.AutonomousEditMedication(med.id)) }
+                                { med -> patientBackStack.pushUnique(PatientRoute.AutonomousEditMedication(med.id)) }
                             } else {
                                 null
                             },
-                            onOpenSos = { patientBackStack.add(PatientRoute.Sos) },
+                            onOpenSos = { patientBackStack.pushUnique(PatientRoute.Sos) },
                             onNavigateBack = ::popPatientRoute
                         )
                     }
@@ -592,17 +615,18 @@ fun MoniMedApp(
                     entry<PatientRoute.BloodPressure> {
                         PatientBloodPressureScreen(
                             latestRecord = patientBp.firstOrNull(),
+                            canRecord = patientId != null,
                             onRecordBloodPressure = { sys, dia ->
                                 if (patientId != null) {
                                     viewModel.recordBloodPressure(patientId, sys, dia)
                                 }
                             },
                             onOpenHistory = if (isAutonomous) {
-                                { patientBackStack.add(PatientRoute.AutonomousBpHistory) }
+                                { patientBackStack.pushUnique(PatientRoute.AutonomousBpHistory) }
                             } else {
                                 null
                             },
-                            onOpenSos = { patientBackStack.add(PatientRoute.Sos) },
+                            onOpenSos = { patientBackStack.pushUnique(PatientRoute.Sos) },
                             onNavigateBack = ::popPatientRoute
                         )
                     }
@@ -610,7 +634,7 @@ fun MoniMedApp(
                     entry<PatientRoute.AutonomousBpHistory> {
                         AutonomousBloodPressureHistoryScreen(
                             records = patientBp,
-                            onOpenSos = { patientBackStack.add(PatientRoute.Sos) },
+                            onOpenSos = { patientBackStack.pushUnique(PatientRoute.Sos) },
                             onNavigateBack = ::popPatientRoute,
                             onDeleteBloodPressure = viewModel::deleteBloodPressure
                         )
@@ -619,14 +643,16 @@ fun MoniMedApp(
                     entry<PatientRoute.AutonomousAppointments> {
                         AutonomousAppointmentsScreen(
                             appointments = patientAppointments,
-                            onAddAppointment = {
-                                patientBackStack.add(PatientRoute.AutonomousEditAppointment(null))
+                            onAddAppointment = if (isAutonomous && patientId != null) {
+                                { patientBackStack.pushUnique(PatientRoute.AutonomousEditAppointment(null)) }
+                            } else {
+                                null
                             },
                             onEditAppointment = { appointment ->
-                                patientBackStack.add(PatientRoute.AutonomousEditAppointment(appointment.id))
+                                patientBackStack.pushUnique(PatientRoute.AutonomousEditAppointment(appointment.id))
                             },
                             onDeleteAppointment = viewModel::deleteAppointment,
-                            onOpenSos = { patientBackStack.add(PatientRoute.Sos) },
+                            onOpenSos = { patientBackStack.pushUnique(PatientRoute.Sos) },
                             onNavigateBack = ::popPatientRoute
                         )
                     }
@@ -636,9 +662,11 @@ fun MoniMedApp(
                             medications.firstOrNull { it.id == id }
                         }
                         val targetPatientId = existing?.patientId ?: patientId
-                        if ((route.medicationId != null && existing == null) || targetPatientId == null) {
+                        val shouldWait = (route.medicationId != null && !hasLoadedMedications) ||
+                            (!hasLoadedPatients && targetPatientId == null)
+                        if (!shouldWait && ((route.medicationId != null && existing == null) || targetPatientId == null)) {
                             LaunchedEffect(route) { popPatientRoute() }
-                        } else {
+                        } else if (targetPatientId != null && (route.medicationId == null || existing != null)) {
                             CaregiverEditMedicationScreen(
                                 existingMedication = existing,
                                 patients = patients,
@@ -666,9 +694,11 @@ fun MoniMedApp(
                             appointments.firstOrNull { it.id == id }
                         }
                         val targetPatientId = existing?.patientId ?: patientId
-                        if ((route.appointmentId != null && existing == null) || targetPatientId == null) {
+                        val shouldWait = (route.appointmentId != null && !hasLoadedAppointments) ||
+                            (!hasLoadedPatients && targetPatientId == null)
+                        if (!shouldWait && ((route.appointmentId != null && existing == null) || targetPatientId == null)) {
                             LaunchedEffect(route) { popPatientRoute() }
-                        } else {
+                        } else if (targetPatientId != null && (route.appointmentId == null || existing != null)) {
                             AppointmentFormScreen(
                                 existingAppointment = existing,
                                 patients = patients,
@@ -712,5 +742,15 @@ fun MoniMedApp(
                 }
             )
         }
+    }
+}
+
+private const val ONBOARDING_PREFS_NAME = "monimed_onboarding"
+private const val KEY_RUNTIME_PROMPTED_ROLE = "runtime_prompted_role"
+private const val KEY_ONBOARDING_DISMISSED_ROLE = "onboarding_dismissed_role"
+
+private fun <T : Any> MutableList<T>.pushUnique(route: T) {
+    if (lastOrNull() != route) {
+        add(route)
     }
 }

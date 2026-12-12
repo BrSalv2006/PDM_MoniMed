@@ -51,7 +51,6 @@ import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 /**
  * Medication list and daily dose confirmation screen for Dependent and Autonomous Patients.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PatientMedicationsScreen(
     medications: List<MedicationUi>,

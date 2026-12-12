@@ -3,11 +3,15 @@ package pt.ubi.di.pdm.monimed.ui.components
 import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +34,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.notifications.MedicationReminderScheduler as Reminders
 import pt.ubi.di.pdm.monimed.notifications.MedicationReminderScheduler.Delivery
@@ -44,6 +52,7 @@ internal fun MedicationNotificationSettings(
     onEnabled: () -> Unit
 ): Unit = key(account.key) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(Reminders.isEnabled(context, account)) }
     var status by remember { mutableStateOf(Reminders.delivery(context)) }
     val manager = context.getSystemService(NotificationManager::class.java)
@@ -60,11 +69,32 @@ internal fun MedicationNotificationSettings(
         context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
     var exact by remember { mutableStateOf(exactAllowed()) }
 
+    fun openSettings(channel: String? = null) {
+        val action = if (channel != null) {
+            Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+        } else {
+            Settings.ACTION_APP_NOTIFICATION_SETTINGS
+        }
+        try {
+            context.startActivity(
+                Intent(action).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    if (channel != null) putExtra(Settings.EXTRA_CHANNEL_ID, channel)
+                }
+            )
+        } catch (_: ActivityNotFoundException) {
+        }
+    }
+
     fun update(value: Boolean) {
-        Reminders.setEnabled(context, value, medications, account)
-        if (value) onEnabled()
         enabled = value
-        status = Reminders.delivery(context)
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                Reminders.setEnabled(context, value, medications, account)
+            }
+            if (value) onEnabled()
+            status = Reminders.delivery(context)
+        }
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -74,28 +104,27 @@ internal fun MedicationNotificationSettings(
         blockedEscalation = missedDoseBlocked()
         val nowExact = exactAllowed()
         if (enabled && exact != nowExact) {
-            Reminders.syncAlarms(context, medications, account)
+            scope.launch(Dispatchers.IO) {
+                Reminders.syncAlarms(context, medications, account)
+            }
         }
         exact = nowExact
     }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         status = Reminders.delivery(context)
-        if (granted) update(true)
-    }
-
-    fun openSettings(channel: String? = null) {
-        val action = if (channel != null) {
-            Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
-        } else {
-            Settings.ACTION_APP_NOTIFICATION_SETTINGS
-        }
-        context.startActivity(
-            Intent(action).apply {
-                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                if (channel != null) putExtra(Settings.EXTRA_CHANNEL_ID, channel)
+        if (granted) {
+            update(true)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>()
+                .firstOrNull()
+            if (activity != null &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+            ) {
+                openSettings()
             }
-        )
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

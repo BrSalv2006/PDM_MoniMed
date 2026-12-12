@@ -37,11 +37,10 @@ fun PatientDropdownSelector(
     patients: List<PatientUi>,
     selectedPatient: PatientUi?,
     onPatientSelected: (PatientUi) -> Unit,
-    modifier: Modifier = Modifier,
-    label: String? = null
+    modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val resolvedLabel = label ?: stringResource(R.string.label_patient_default)
+    val resolvedLabel = stringResource(R.string.label_patient_default)
 
     Box(modifier = modifier.fillMaxWidth()) {
         OutlinedButton(

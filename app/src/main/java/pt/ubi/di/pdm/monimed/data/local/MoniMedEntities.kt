@@ -13,7 +13,8 @@ class MoniMedConverters {
 
     @ColumnTypeConverter
     fun toStringList(json: String): List<String> =
-        if (json.isBlank()) emptyList() else Json.decodeFromString(json)
+        if (json.isBlank()) emptyList()
+        else runCatching { Json.decodeFromString<List<String>>(json) }.getOrDefault(emptyList())
 }
 
 @Entity(tableName = "user_profiles")
@@ -24,7 +25,6 @@ data class UserProfileEntity(
     val phone: String,
     @ColumnInfo(name = "sos_phone") val sosPhone: String? = null,
     @ColumnInfo(name = "caregiver_code") val caregiverCode: String? = null,
-    @ColumnInfo(name = "photo_uri") val photoUri: String? = null,
     @ColumnInfo(name = "fcm_token") val fcmToken: String? = null,
     @ColumnInfo(name = "fall_detection_enabled") val fallDetectionEnabled: Boolean = true,
     @ColumnInfo(name = "created_at") val createdAt: String = ""
@@ -41,7 +41,6 @@ data class PatientEntity(
     val address: String = "",
     val phone: String = "",
     @ColumnInfo(name = "fall_detection_enabled") val fallDetectionEnabled: Boolean = true,
-    @ColumnInfo(name = "photo_uri") val photoUri: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: String = ""
 )
 
@@ -54,7 +53,6 @@ data class MedicationEntity(
     val schedules: List<String> = emptyList(),
     @ColumnInfo(name = "current_stock") val currentStock: Int = 0,
     @ColumnInfo(name = "minimum_stock") val minimumStock: Int = 0,
-    @ColumnInfo(name = "photo_uri") val photoUri: String? = null,
     @ColumnInfo(name = "is_active") val isActive: Boolean = true
 )
 
@@ -84,8 +82,7 @@ data class AppointmentEntity(
     @ColumnInfo(name = "short_date") val shortDate: String,
     val time: String,
     val location: String,
-    val notes: String? = null,
-    @ColumnInfo(name = "is_upcoming") val isUpcoming: Boolean = true
+    val notes: String? = null
 )
 
 @Entity(tableName = "blood_pressure_records")

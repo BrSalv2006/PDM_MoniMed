@@ -57,8 +57,7 @@ fun CaregiverAppointmentsScreen(
     }
 
     val filteredAppointments = remember(appointments, selectedPatient) {
-        val patient = selectedPatient
-        if (patient == null) appointments else appointments.filter { it.patientId == patient.id }
+        if (selectedPatient == null) appointments else appointments.filter { it.patientId == selectedPatient.id }
     }
 
     Scaffold(
@@ -66,12 +65,14 @@ fun CaregiverAppointmentsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = moniMedSafeContentInsets,
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { onAddAppointment(selectedPatient?.id) },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ) {
-                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.appointments_add_cd))
+            if (patients.isNotEmpty()) {
+                FloatingActionButton(
+                    onClick = { onAddAppointment(selectedPatient?.id) },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.appointments_add_cd))
+                }
             }
         }
     ) { innerPadding ->

@@ -13,6 +13,8 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
@@ -26,6 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +36,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import androidx.core.net.toUri
 import pt.ubi.di.pdm.monimed.MainActivity
 import pt.ubi.di.pdm.monimed.MoniMedApplication
@@ -69,9 +74,11 @@ class FallDetectionService : Service(), SensorEventListener {
     private val stateLock = Any()
 
     private var sensorManager: SensorManager? = null
+    private var sensorThread: HandlerThread? = null
     private var fallCountdownJob: Job? = null
     private var pendingLocationDeferred: Deferred<GeoCoordinates?>? = null
     private var fallWakeLock: PowerManager.WakeLock? = null
+    private var isDispatchingFall = false
 
     @Volatile
     private var activePatientId: String = ""
@@ -96,16 +103,28 @@ class FallDetectionService : Service(), SensorEventListener {
 
             ACTION_CANCEL_FALL -> {
                 cancelPendingFallAlert()
+                if (!isSensorRegistered) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 return START_STICKY
             }
 
             ACTION_DISMISS_RESULT -> {
                 dismissResultState()
+                if (!isSensorRegistered) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 return START_STICKY
             }
 
             ACTION_SEND_NOW -> {
                 triggerImmediateFallDispatch()
+                if (!isSensorRegistered && fallCountdownJob?.isActive != true) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 return START_STICKY
             }
 
@@ -134,8 +153,19 @@ class FallDetectionService : Service(), SensorEventListener {
         try {
             val repo = (applicationContext as MoniMedApplication).repository
             repo.ensureDatabaseReady()
-            val patient = repo.observePatients().first().firstOrNull() ?: return
             val profile = repo.observeCurrentProfile().first()
+            val patient = repo.observePatients().first().firstOrNull()
+            val isAutonomous = profile?.profileType == "AUTONOMOUS"
+            val shouldMonitor = patient != null && when {
+                isAutonomous -> profile.fallDetectionEnabled
+                profile == null -> patient.fallDetectionEnabled
+                else -> false
+            }
+            if (!shouldMonitor) {
+                stopMonitoring()
+                stopSelf()
+                return
+            }
             synchronized(stateLock) {
                 if (activePatientId.isBlank()) {
                     activePatientId = patient.id
@@ -143,10 +173,8 @@ class FallDetectionService : Service(), SensorEventListener {
                 if (activePatientName.isBlank()) {
                     activePatientName = patient.name
                 }
-                if (profile != null) {
-                    activeIsAutonomous = profile.profileType == "AUTONOMOUS"
-                    activeSosPhone = profile.sosPhone.orEmpty()
-                }
+                activeIsAutonomous = isAutonomous
+                activeSosPhone = if (isAutonomous) profile.sosPhone.orEmpty() else ""
             }
         } catch (e: CancellationException) {
             throw e
@@ -179,7 +207,16 @@ class FallDetectionService : Service(), SensorEventListener {
             } else {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
             }
-            startForeground(NOTIFICATION_ID_MONITOR, notification, fgsType)
+            try {
+                startForeground(NOTIFICATION_ID_MONITOR, notification, fgsType)
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Location FGS type rejected in background; falling back to HEALTH", e)
+                startForeground(
+                    NOTIFICATION_ID_MONITOR,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+                )
+            }
         } else {
             startForeground(NOTIFICATION_ID_MONITOR, notification)
         }
@@ -190,13 +227,20 @@ class FallDetectionService : Service(), SensorEventListener {
             if (isSensorRegistered) return
             val manager = getSystemService(SensorManager::class.java) ?: return
             val accelerometer = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+            val thread = sensorThread?.takeIf { it.isAlive }
+                ?: HandlerThread("FallSensorThread").apply { start() }.also { sensorThread = it }
             sensorManager = manager
             isSensorRegistered = manager.registerListener(
                 this,
                 accelerometer,
                 SensorManager.SENSOR_DELAY_GAME,
-                0
+                0,
+                Handler(thread.looper)
             )
+            if (!isSensorRegistered) {
+                thread.quitSafely()
+                sensorThread = null
+            }
         }
     }
 
@@ -331,6 +375,7 @@ class FallDetectionService : Service(), SensorEventListener {
             pendingLocationDeferred = locationDeferred
 
             fallCountdownJob = serviceScope.launch {
+                val thisJob = currentCoroutineContext()[Job]
                 try {
                     for (remaining in FALL_COUNTDOWN_SECONDS downTo 1) {
                         _alertUiState.value = FallAlertUiState.Countdown(
@@ -339,9 +384,13 @@ class FallDetectionService : Service(), SensorEventListener {
                             isAutonomous = autonomousSnapshot,
                             sosPhone = sosPhoneSnapshot
                         )
-                        delay(1_000L)
+                        delay(1.seconds)
                     }
-                    val coords = withTimeoutOrNull(1_500L) { locationDeferred.await() }
+                    synchronized(stateLock) {
+                        if (isDispatchingFall) return@launch
+                        isDispatchingFall = true
+                    }
+                    val coords = withTimeoutOrNull(1_500.milliseconds) { locationDeferred.await() }
                     dispatchFallSosAlert(
                         patientIdSnapshot = patientIdSnapshot,
                         patientNameSnapshot = patientNameSnapshot,
@@ -350,7 +399,12 @@ class FallDetectionService : Service(), SensorEventListener {
                         coordinates = coords
                     )
                 } finally {
-                    releaseFallWakeLock()
+                    synchronized(stateLock) {
+                        if (fallCountdownJob === thisJob) {
+                            isDispatchingFall = false
+                            releaseFallWakeLock()
+                        }
+                    }
                 }
             }
         }
@@ -359,9 +413,12 @@ class FallDetectionService : Service(), SensorEventListener {
     private fun triggerImmediateFallDispatch() {
         val currentState = _alertUiState.value as? FallAlertUiState.Countdown ?: return
         synchronized(stateLock) {
+            if (isDispatchingFall) return
+            isDispatchingFall = true
             fallCountdownJob?.cancel()
             val locationDeferred = pendingLocationDeferred
             fallCountdownJob = serviceScope.launch {
+                val thisJob = currentCoroutineContext()[Job]
                 acquireFallWakeLock()
                 try {
                     if (activePatientId.isBlank()) {
@@ -373,7 +430,7 @@ class FallDetectionService : Service(), SensorEventListener {
                         _alertUiState.value = FallAlertUiState.Idle
                         return@launch
                     }
-                    val coords = withTimeoutOrNull(2_000L) { locationDeferred?.await() }
+                    val coords = withTimeoutOrNull(2.seconds) { locationDeferred?.await() }
                         ?: getCurrentCoordinatesOrNull(this@FallDetectionService, timeoutMs = 2_000L)
                     dispatchFallSosAlert(
                         patientIdSnapshot = targetId,
@@ -383,7 +440,12 @@ class FallDetectionService : Service(), SensorEventListener {
                         coordinates = coords
                     )
                 } finally {
-                    releaseFallWakeLock()
+                    synchronized(stateLock) {
+                        isDispatchingFall = false
+                        if (fallCountdownJob === thisJob) {
+                            releaseFallWakeLock()
+                        }
+                    }
                 }
             }
         }
@@ -425,7 +487,7 @@ class FallDetectionService : Service(), SensorEventListener {
                     forcedReconnect = true
                     repo.startSyncIfConfigured(forceReconnect = true)
                 }
-                delay(250L)
+                delay(250.milliseconds)
             }
 
             if (repo.hasPendingUploads()) {
@@ -497,6 +559,7 @@ class FallDetectionService : Service(), SensorEventListener {
             pendingLocationDeferred = null
             fallCountdownJob?.cancel()
             fallCountdownJob = null
+            isDispatchingFall = false
             releaseFallWakeLock()
         }
         getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID_FALL_ALERT)
@@ -541,6 +604,8 @@ class FallDetectionService : Service(), SensorEventListener {
                 sensorManager?.unregisterListener(this)
                 isSensorRegistered = false
             }
+            sensorThread?.quitSafely()
+            sensorThread = null
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
@@ -617,14 +682,11 @@ class FallDetectionService : Service(), SensorEventListener {
         }
 
         fun stop(context: Context) {
-            context.startService(
-                Intent(context, FallDetectionService::class.java).apply {
-                    action = ACTION_STOP
-                }
-            )
+            context.stopService(Intent(context, FallDetectionService::class.java))
         }
 
         fun cancelPendingFall(context: Context) {
+            if (_alertUiState.value is FallAlertUiState.Idle) return
             context.startService(
                 Intent(context, FallDetectionService::class.java).apply {
                     action = ACTION_CANCEL_FALL
@@ -633,6 +695,7 @@ class FallDetectionService : Service(), SensorEventListener {
         }
 
         fun sendNow(context: Context) {
+            if (_alertUiState.value is FallAlertUiState.Idle) return
             context.startService(
                 Intent(context, FallDetectionService::class.java).apply {
                     action = ACTION_SEND_NOW
@@ -641,6 +704,7 @@ class FallDetectionService : Service(), SensorEventListener {
         }
 
         fun dismissSentAlert(context: Context) {
+            if (_alertUiState.value is FallAlertUiState.Idle) return
             context.startService(
                 Intent(context, FallDetectionService::class.java).apply {
                     action = ACTION_DISMISS_RESULT

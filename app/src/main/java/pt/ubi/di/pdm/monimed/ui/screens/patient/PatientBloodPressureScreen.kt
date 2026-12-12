@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,16 +59,17 @@ import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.components.statusColor
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
+import pt.ubi.di.pdm.monimed.ui.state.BloodPressureReading
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureStatus
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureUi
 import pt.ubi.di.pdm.monimed.ui.state.classifyBloodPressure
+import pt.ubi.di.pdm.monimed.ui.state.isValidBloodPressureReading
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
 /**
  * Blood pressure recording screen for Dependent and Autonomous Patients.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PatientBloodPressureScreen(
     latestRecord: BloodPressureUi?,
@@ -75,6 +77,7 @@ fun PatientBloodPressureScreen(
     onOpenSos: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    canRecord: Boolean = true,
     onOpenHistory: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -82,7 +85,13 @@ fun PatientBloodPressureScreen(
     val systolicState = rememberTextFieldState()
     val diastolicState = rememberTextFieldState()
     var savedMessage by remember { mutableStateOf(false) }
-    var crisisReading by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var crisisSystolic by rememberSaveable { mutableStateOf<Int?>(null) }
+    var crisisDiastolic by rememberSaveable { mutableStateOf<Int?>(null) }
+    val crisisReading = if (crisisSystolic != null && crisisDiastolic != null) {
+        BloodPressureReading(crisisSystolic!!, crisisDiastolic!!)
+    } else {
+        null
+    }
 
     LaunchedEffect(systolicState.text, diastolicState.text) {
         if (systolicState.text.isNotEmpty() || diastolicState.text.isNotEmpty()) {
@@ -94,28 +103,33 @@ fun PatientBloodPressureScreen(
     val diastolic = diastolicState.text.toString().toIntOrNull()
     val inRange = systolic != null && diastolic != null && systolic in 40..280 && diastolic in 30..200
     val orderValid = systolic == null || diastolic == null || systolic > diastolic
-    val canSave = inRange && orderValid
+    val canSave = canRecord && isValidBloodPressureReading(systolic, diastolic)
 
     fun submit() {
-        if (!canSave) return
+        if (!canSave || systolic == null || diastolic == null) return
         onRecordBloodPressure(systolic, diastolic)
         systolicState.clearText()
         diastolicState.clearText()
         savedMessage = true
         if (classifyBloodPressure(systolic, diastolic) == BloodPressureStatus.GRADE_3_CRISIS) {
             SosNotificationDefaults.showBpCrisisNotification(context, systolic, diastolic)
-            crisisReading = systolic to diastolic
+            crisisSystolic = systolic
+            crisisDiastolic = diastolic
         }
     }
 
-    crisisReading?.let { (sys, dia) ->
+    crisisReading?.let { reading ->
         BloodPressureCrisisDialog(
-            systolic = sys,
-            diastolic = dia,
+            systolic = reading.systolic,
+            diastolic = reading.diastolic,
             isPatient = true,
-            onDismiss = { crisisReading = null },
+            onDismiss = {
+                crisisSystolic = null
+                crisisDiastolic = null
+            },
             onTriggerSos = {
-                crisisReading = null
+                crisisSystolic = null
+                crisisDiastolic = null
                 onOpenSos()
             }
         )

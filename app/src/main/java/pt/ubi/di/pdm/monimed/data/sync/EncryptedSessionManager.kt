@@ -28,8 +28,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.GeneralSecurityException
+import java.security.KeyStore
 
 @Serializable
 internal data class StoredAuthSession(
@@ -73,16 +76,8 @@ class EncryptedSessionManager(
     private val storageScope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     private val dataStore: DataStore<StoredAuthSession> by lazy {
-        AeadConfig.register()
-        val keysetHandle = AndroidKeysetManager.Builder()
-            .withSharedPref(appContext, KEYSET_NAME, KEYSET_PREFS_NAME)
-            .withKeyTemplate(KeyTemplate.createFrom(PredefinedAeadParameters.AES256_GCM))
-            .withMasterKeyUri(MASTER_KEY_URI)
-            .build()
-            .keysetHandle
-        val aead = keysetHandle.getPrimitive(RegistryConfiguration.get(), Aead::class.java)
         val aeadSerializer = AeadSerializer(
-            aead = aead,
+            aead = createAeadWithRecovery(),
             wrappedSerializer = StoredAuthSessionSerializer,
             associatedData = SESSION_FILE_NAME.encodeToByteArray()
         )
@@ -92,6 +87,37 @@ class EncryptedSessionManager(
             scope = storageScope,
             produceFile = { File(appContext.filesDir, "datastore/$SESSION_FILE_NAME") }
         )
+    }
+
+    private fun createAeadWithRecovery(): Aead {
+        AeadConfig.register()
+        val keysetHandle = try {
+            buildKeysetHandle()
+        } catch (e: Exception) {
+            if (e !is GeneralSecurityException && e !is IOException) throw e
+            resetCorruptedKeystore()
+            buildKeysetHandle()
+        }
+        return keysetHandle.getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+    }
+
+    private fun buildKeysetHandle() = AndroidKeysetManager.Builder()
+        .withSharedPref(appContext, KEYSET_NAME, KEYSET_PREFS_NAME)
+        .withKeyTemplate(KeyTemplate.createFrom(PredefinedAeadParameters.AES256_GCM))
+        .withMasterKeyUri(MASTER_KEY_URI)
+        .build()
+        .keysetHandle
+
+    private fun resetCorruptedKeystore() {
+        appContext.getSharedPreferences(KEYSET_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+        runCatching {
+            val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            keyStore.deleteEntry(MASTER_KEY_ALIAS)
+        }
+        File(appContext.filesDir, "datastore/$SESSION_FILE_NAME").delete()
     }
 
     override suspend fun saveSession(session: UserSession) {
@@ -133,7 +159,8 @@ class EncryptedSessionManager(
     internal companion object {
         private const val KEYSET_NAME = "monimed_session_keyset"
         private const val KEYSET_PREFS_NAME = "monimed_session_keyset_prefs"
-        private const val MASTER_KEY_URI = "android-keystore://monimed_session_master_key"
+        private const val MASTER_KEY_ALIAS = "monimed_session_master_key"
+        private const val MASTER_KEY_URI = "android-keystore://$MASTER_KEY_ALIAS"
         private const val SESSION_FILE_NAME = "monimed_auth_session.enc"
 
         // encodeDefaults = true is mandatory so UserSession fields with default values survive restore.
