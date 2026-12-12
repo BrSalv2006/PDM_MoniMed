@@ -8,10 +8,6 @@ import pt.ubi.di.pdm.monimed.ui.state.CaregiverSettingsUi
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 
-/**
- * Sample fixtures exclusively for Jetpack Compose @Preview annotations.
- * Display strings stay in European Portuguese (PT-PT).
- */
 object PreviewFixtures {
 
     private const val PATIENT_1_ID = "00000000-0000-4000-8000-000000000001"

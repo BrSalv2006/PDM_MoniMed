@@ -54,9 +54,6 @@ import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * 6-digit SMS OTP verification screen for passwordless phone login and registration.
- */
 @Composable
 fun OtpVerificationScreen(
     phoneE164: String,

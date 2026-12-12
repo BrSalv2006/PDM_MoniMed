@@ -1,7 +1,5 @@
 <resources>
     <string name="app_name">MoniMed</string>
-
-    <!-- Notifications & SOS Alert Activity -->
     <string name="notification_channel_sos_name">Alertas SOS</string>
     <string name="notification_channel_sos_description">Notificações críticas de emergência acionadas pelos utentes.</string>
     <string name="sos_default_title">Alerta SOS acionado!</string>
@@ -14,8 +12,6 @@
     <string name="sos_alert_cd">Alerta SOS</string>
     <string name="sos_emergency_button">SOS EMERGÊNCIA</string>
     <string name="sos_emergency_cd">Emergência SOS</string>
-
-    <!-- Common Actions & Labels -->
     <string name="action_back">Voltar</string>
     <string name="action_confirm">Confirmar</string>
     <string name="action_cancel">Cancelar</string>
@@ -33,8 +29,6 @@
     <string name="label_phone">Telemóvel</string>
     <string name="phone_input_placeholder">Ex: 912 345 678</string>
     <string name="phone_pt_hint">Números portugueses (+351) ou formato internacional (+código).</string>
-
-    <!-- Bottom Navigation & Patient Selector -->
     <string name="tab_home">Início</string>
     <string name="tab_patients">Utentes</string>
     <string name="tab_medications">Medicação</string>
@@ -48,8 +42,6 @@
         <item quantity="one">%1$s (%2$d ano)</item>
         <item quantity="other">%1$s (%2$d anos)</item>
     </plurals>
-
-    <!-- Role Selection & Auth Flows -->
     <string name="role_selection_question">Como pretende utilizar a aplicação?</string>
     <string name="role_dependent_title">Utente Dependente</string>
     <string name="role_dependent_subtitle">Acompanhado por um cuidador (código de 6 dígitos)</string>
@@ -111,8 +103,6 @@
     <string name="auth_error_rate_limited">Foram feitos vários pedidos seguidos. Aguarde alguns segundos e tente novamente.</string>
     <string name="auth_error_link_rate_limited">Demasiadas tentativas seguidas. Aguarde alguns minutos e tente novamente.</string>
     <string name="auth_error_network_unavailable">Sem ligação ao servidor. Verifique a sua internet e tente novamente.</string>
-
-    <!-- Caregiver Dashboard, Patients, Medications, Appointments, BP, Settings -->
     <string name="dashboard_settings_cd">Definições</string>
     <plurals name="dashboard_tracking_count">
         <item quantity="one">Acompanhamento de %1$d pessoa</item>
@@ -281,8 +271,6 @@
     <string name="settings_fsi_button">Autorizar Alertas em Ecrã Inteiro</string>
     <string name="settings_fall_detection_title">Deteção de Quedas</string>
     <string name="settings_fall_detection_subtitle">Ativar alertas automáticos em caso de queda</string>
-
-    <!-- Patient Screens (Dependent & Autonomous) -->
     <string name="patient_mode_autonomous">Modo Autónomo</string>
     <string name="patient_mode_dependent">O seu plano diário</string>
     <string name="patient_my_account_cd">A Minha Conta</string>
@@ -366,8 +354,6 @@
     <string name="patient_sos_call_phone">LIGAR PARA %1$s</string>
     <string name="patient_sos_send_sms">ENVIAR SMS DE EMERGÊNCIA</string>
     <string name="patient_sos_back_home">VOLTAR AO INÍCIO</string>
-
-    <!-- Fall Detection Service & Notifications -->
     <string name="fall_monitor_channel_name">Monitorização de Quedas</string>
     <string name="fall_monitor_notification_title">Deteção de quedas ativa</string>
     <string name="fall_monitor_notification_body">A monitorizar movimentos para acionar SOS em caso de queda.</string>
@@ -389,8 +375,6 @@
     <string name="fall_overlay_prompt_title">Mostrar Quedas por Cima de Outras Apps</string>
     <string name="fall_overlay_prompt_body">Autorize a sobreposição de ecrã para que a contagem regressiva de queda apareça mesmo com a app em segundo plano.</string>
     <string name="fall_overlay_prompt_button">Autorizar Sobreposição</string>
-
-    <!-- Due Window, Medication Reminders, GPS Maps & Permission Onboarding -->
     <string name="patient_no_meds_due_now_title">Sem medicação para tomar agora</string>
     <string name="patient_no_meds_due_now_body">As próximas tomas aparecem aqui 30 minutos antes da hora marcada.</string>
     <string name="notifications_title">Notificações</string>
@@ -440,8 +424,6 @@
     <string name="permissions_status_enabled">Ativo</string>
     <string name="permissions_onboarding_later">Mais tarde</string>
     <string name="permissions_onboarding_done">Continuar</string>
-
-    <!-- Hypertensive Crisis Alerts -->
     <string name="bp_crisis_channel_name">Crise Hipertensiva</string>
     <string name="bp_crisis_channel_description">Alertas urgentes quando a tensão arterial atinge Grau 3 (≥180/110 mmHg).</string>
     <string name="bp_crisis_alert_title">Crise hipertensiva (%1$d/%2$d mmHg)</string>

@@ -23,9 +23,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Navigation tabs for the caregiver bottom bar.
- */
 enum class CaregiverTab(
     @param:StringRes val labelRes: Int,
     val icon: ImageVector
@@ -37,9 +34,6 @@ enum class CaregiverTab(
     BLOOD_PRESSURE(R.string.tab_blood_pressure, Icons.Default.Favorite)
 }
 
-/**
- * Caregiver bottom navigation bar.
- */
 @Composable
 fun CaregiverBottomNavigationBar(
     selectedTab: CaregiverTab,

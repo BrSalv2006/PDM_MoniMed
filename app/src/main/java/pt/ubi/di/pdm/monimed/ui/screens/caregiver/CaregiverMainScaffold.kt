@@ -84,9 +84,6 @@ private val CaregiverNavSavedStateConfig = SavedStateConfiguration {
     }
 }
 
-/**
- * Main navigation scaffold for the Caregiver flow hosting the 5 bottom tabs and Navigation 3 detail/form routes.
- */
 @Composable
 fun CaregiverMainScaffold(
     settings: CaregiverSettingsUi,

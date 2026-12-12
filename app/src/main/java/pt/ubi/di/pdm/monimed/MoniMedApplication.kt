@@ -5,10 +5,6 @@ import pt.ubi.di.pdm.monimed.data.repository.MoniMedRepository
 import pt.ubi.di.pdm.monimed.data.repository.SosAlertText
 import pt.ubi.di.pdm.monimed.data.sync.MoniMedSyncManager
 
-/**
- * Application entry point holding a single shared [MoniMedRepository] and [MoniMedSyncManager]
- * instance so background FCM callbacks and the UI ViewModel share one Room/PowerSync connection pool.
- */
 class MoniMedApplication : Application() {
     val repository: MoniMedRepository by lazy {
         MoniMedRepository(

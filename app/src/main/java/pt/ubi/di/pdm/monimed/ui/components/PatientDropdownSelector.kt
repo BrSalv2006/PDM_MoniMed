@@ -29,9 +29,6 @@ import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Reusable dropdown selector allowing the caregiver to choose which patient to view or edit.
- */
 @Composable
 fun PatientDropdownSelector(
     patients: List<PatientUi>,

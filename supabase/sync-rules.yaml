@@ -1,6 +1,3 @@
-# PowerSync Sync Streams (edition: 3) for MoniMed
-# Mirrors ~/powersync/sync-config.yaml on pi5.
-
 config:
   edition: 3
 

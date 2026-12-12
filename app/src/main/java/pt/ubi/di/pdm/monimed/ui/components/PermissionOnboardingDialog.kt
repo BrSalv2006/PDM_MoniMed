@@ -170,10 +170,6 @@ internal fun openSpecialPermissionSettings(context: Context, action: String) {
     }
 }
 
-/**
- * Guided permission onboarding modal shown immediately after entering a profile
- * whenever special background/lockscreen permissions remain disabled.
- */
 @Composable
 fun PermissionOnboardingDialog(
     role: ActiveSessionRole,

@@ -210,7 +210,6 @@ class MoniMedAuthAndViewModelTest {
         assertEquals(2, storedAfterBatch.size)
         assertTrue(storedAfterBatch.all { it.taken && it.scheduledTime == "08:00" })
 
-        // Rapid second toggle passing stale untaken UI snapshot still flips live DB state to untaken and preserves createdAt
         val originalCreatedAt = storedAfterBatch.first { it.medicationId == "med-a" }.createdAt
         repo.toggleMedicationTaken(med1.toUi(), slot = "08:00", doseDate = today)
         val afterStaleToggle = repo.observeDosesByDate(today).first().first { it.medicationId == "med-a" }
@@ -239,7 +238,6 @@ class MoniMedAuthAndViewModelTest {
         assertEquals("patient-a", initialAppointments.single().patientId)
         assertEquals("Checkup", initialAppointments.single().notes)
 
-        // Editing keeps original patientId immutable and clearing notes persists null
         repo.saveAppointment(
             id = appointmentId,
             patientId = "patient-b",
@@ -686,7 +684,6 @@ class MoniMedAuthAndViewModelTest {
         assertNull(repo.observeCurrentProfile().first())
         assertTrue(repo.observePatients().first().isEmpty())
 
-        // Invalid PIN must keep user disconnected rather than restoring the previous caregiver role.
         viewModel.linkPatientWithCode("12")
         advanceUntilIdle()
         assertEquals(ActiveSessionRole.DISCONNECTED, viewModel.activeSessionRole.value)
@@ -849,21 +846,18 @@ class MoniMedAuthAndViewModelTest {
         assertFalse(initialUi.takenToday)
         assertTrue(initialUi.takenSlotsToday.isEmpty())
 
-        // Marking 08:00 marks only 08:00 and leaves 20:00 pending
         viewModel.toggleMedicationTaken(initialUi, slot = "08:00")
         advanceUntilIdle()
         val afterFirstSlot = viewModel.medications.value.single()
         assertEquals(setOf("08:00"), afterFirstSlot.takenSlotsToday)
         assertFalse(afterFirstSlot.takenToday)
 
-        // Marking 20:00 completes today's doses
         viewModel.toggleMedicationTaken(afterFirstSlot, slot = "20:00")
         advanceUntilIdle()
         val afterSecondSlot = viewModel.medications.value.single()
         assertEquals(setOf("08:00", "20:00"), afterSecondSlot.takenSlotsToday)
         assertTrue(afterSecondSlot.takenToday)
 
-        // Undoing 08:00 leaves 20:00 still taken on the same date
         viewModel.toggleMedicationTaken(afterSecondSlot, slot = "08:00")
         advanceUntilIdle()
         val afterUndoFirst = viewModel.medications.value.single()

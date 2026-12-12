@@ -36,9 +36,6 @@ import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.AppointmentUi
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Appointments management screen for Autonomous Patients.
- */
 @Composable
 fun AutonomousAppointmentsScreen(
     appointments: List<AppointmentUi>,

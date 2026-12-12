@@ -62,11 +62,6 @@ sealed interface FallAlertUiState {
     ) : FallAlertUiState
 }
 
-/**
- * Foreground sensor monitor running on Patient devices while fall detection is enabled.
- * Samples at 50 Hz (zero hardware batching), launches [FallAlertActivity] full-screen on fall,
- * and guarantees wake-locked local save + PowerSync flush to notify the caregiver.
- */
 class FallDetectionService : Service(), SensorEventListener {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -210,6 +205,7 @@ class FallDetectionService : Service(), SensorEventListener {
             try {
                 startForeground(NOTIFICATION_ID_MONITOR, notification, fgsType)
             } catch (e: SecurityException) {
+                // No arranque em segundo plano sem ACCESS_BACKGROUND_LOCATION o tipo LOCATION falha; mantém HEALTH.
                 Log.w(TAG, "Location FGS type rejected in background; falling back to HEALTH", e)
                 startForeground(
                     NOTIFICATION_ID_MONITOR,
@@ -478,7 +474,7 @@ class FallDetectionService : Service(), SensorEventListener {
                 longitude = coordinates?.longitude
             )
 
-            // Wait briefly for PowerSync queue drain; reconnect sync explicitly if stalled in background.
+            // Aguarda brevemente o escoamento da fila PowerSync; força reconexão se estiver parada em segundo plano.
             val nudgeAtMs = System.currentTimeMillis() + 2_000L
             val deadlineMs = System.currentTimeMillis() + SYNC_FLUSH_WAIT_MS
             var forcedReconnect = false

@@ -43,7 +43,6 @@ import pt.ubi.di.pdm.monimed.notifications.ReminderAccount
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.notifications.MedicationReminderScheduler as Reminders
 
-/** Settings control for local medication dose reminders and Android channel/alarm diagnostics. */
 @Composable
 internal fun MedicationNotificationSettings(
     medications: List<MedicationUi>,

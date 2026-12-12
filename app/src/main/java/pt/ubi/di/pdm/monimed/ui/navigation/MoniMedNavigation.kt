@@ -6,9 +6,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 
-/**
- * Shared Navigation 3 horizontal slide transitions across app root and caregiver flows.
- */
 object MoniMedNavTransitions {
     private const val DURATION_MS = 260
 

@@ -21,11 +21,7 @@ import pt.ubi.di.pdm.monimed.MainActivity
 import pt.ubi.di.pdm.monimed.MoniMedApplication
 import pt.ubi.di.pdm.monimed.R
 
-/**
- * Handles high-priority data-only SOS FCM messages and Firebase Installation ID registration callbacks.
- * Suppresses MissingFirebaseInstanceTokenRefresh because this app intentionally uses FID-based delivery
- * (`firebase_messaging_installation_id_enabled=true` + [onRegistered]) rather than deprecated `onNewToken()`.
- */
+// Usa entrega por FID (onRegistered) em vez do obsoleto onNewToken().
 @SuppressLint("MissingFirebaseInstanceTokenRefresh")
 class MoniMedMessagingService : FirebaseMessagingService() {
 
@@ -74,8 +70,7 @@ class MoniMedMessagingService : FirebaseMessagingService() {
         }
     }
 
-    // Firebase invokes this callback on a worker thread. Finish the recipient check
-    // before returning, while the service still has a guaranteed execution window.
+    // O Firebase invoca este callback numa worker thread; conclui a validação antes de retornar.
     private fun acceptsCaregiverAlert(message: RemoteMessage): Boolean {
         val patientId = message.data["patient_id"] ?: return false
         val app = applicationContext as MoniMedApplication

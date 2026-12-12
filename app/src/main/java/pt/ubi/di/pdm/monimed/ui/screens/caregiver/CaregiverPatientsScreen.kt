@@ -63,9 +63,6 @@ import pt.ubi.di.pdm.monimed.ui.state.PatientSummaryUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Caregiver screen listing managed patients with quick edit/delete and add patient actions.
- */
 @Composable
 fun CaregiverPatientsScreen(
     patientSummaries: List<PatientSummaryUi>,

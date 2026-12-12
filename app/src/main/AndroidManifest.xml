@@ -17,7 +17,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-    <!-- Required by Android 14+ foregroundServiceType="health" without requesting runtime BODY_SENSORS/ACTIVITY_RECOGNITION -->
+    <!-- Obrigatório no Android 14+ para foregroundServiceType="health" sem pedir BODY_SENSORS/ACTIVITY_RECOGNITION -->
     <uses-permission
         android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS"
         tools:ignore="HighSamplingRate" />

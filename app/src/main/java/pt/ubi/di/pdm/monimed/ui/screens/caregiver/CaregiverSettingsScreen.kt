@@ -67,9 +67,6 @@ import pt.ubi.di.pdm.monimed.ui.state.CaregiverSettingsUi
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Caregiver account settings, pairing PIN sharing, fall-detection toggle, and SOS notification permissions.
- */
 @Composable
 fun CaregiverSettingsScreen(
     settings: CaregiverSettingsUi,
@@ -186,7 +183,6 @@ fun CaregiverSettingsScreen(
                 }
             }
 
-            // Profile Card
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -220,7 +216,6 @@ fun CaregiverSettingsScreen(
                 }
             }
 
-            // 6-digit pairing PIN Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.large,
@@ -280,7 +275,6 @@ fun CaregiverSettingsScreen(
                 }
             }
 
-            // Full-Screen SOS permission prompt on Android 14+
             if (needsFullScreenIntentPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 FullScreenIntentWarningCard(
                     title = stringResource(R.string.settings_fsi_title),
@@ -307,7 +301,6 @@ fun CaregiverSettingsScreen(
                 )
             }
 
-            // Fall detection toggle
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.large,

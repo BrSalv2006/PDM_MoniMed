@@ -28,9 +28,6 @@ import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 import pt.ubi.di.pdm.monimed.ui.theme.OnSosEmergency
 import pt.ubi.di.pdm.monimed.ui.theme.SosEmergencyBackground
 
-/**
- * Persistent emergency SOS bar displayed at the bottom of patient screens.
- */
 @Composable
 fun SosEmergencyBottomBar(
     onSosClick: () -> Unit,

@@ -178,10 +178,6 @@ data class AuthenticatedUserSummary(
     val metadataSosPhone: String? = null
 )
 
-/**
- * Backend contract abstracted from [MoniMedSyncManager] so repository and ViewModel unit tests
- * can run cleanly on the JVM with test doubles.
- */
 interface MoniMedBackend {
     val isConfigured: Boolean
     val sessionStatus: Flow<SessionStatus>
@@ -212,10 +208,6 @@ interface MoniMedBackend {
 private val E164_REGEX = Regex("""^\+[1-9]\d{7,14}$""")
 private val PT_LOCAL_REGEX = Regex("""^[29]\d{8}$""")
 
-/**
- * Normalizes a phone number into E.164 format, defaulting 9-digit Portuguese numbers to `+351`.
- * Returns `null` when the cleaned input does not match a valid phone pattern.
- */
 fun normalizePortuguesePhone(raw: String): String? {
     val compact = raw.trim().replace(Regex("""[\s\-().]"""), "")
     if (compact.isEmpty()) return null
@@ -227,9 +219,6 @@ fun normalizePortuguesePhone(raw: String): String? {
     }
 }
 
-/**
- * Formats an E.164 phone string (especially `+351`) for readable display on OTP screens.
- */
 fun formatPhoneForDisplay(e164Phone: String): String {
     if (e164Phone.startsWith("+351") && e164Phone.length == 13) {
         val local = e164Phone.removePrefix("+351")
@@ -238,10 +227,6 @@ fun formatPhoneForDisplay(e164Phone: String): String {
     return e164Phone
 }
 
-/**
- * Manages the unified Supabase + PowerSync + Room 3 + FCM token connection.
- * Configure SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, and POWERSYNC_URL in app/build.gradle.kts.
- */
 class MoniMedSyncManager(
     context: Context,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -363,7 +348,7 @@ class MoniMedSyncManager(
             identifier = dbName,
             logger = syncLogger
         ).also { opened ->
-            // Wait for PowerSync core initialization (powersync_init + powersync_replace_schema) before triggers.
+            // Aguarda a inicialização do PowerSync antes de instalar os triggers.
             opened.getPowerSyncVersion()
             ensureCrudTriggers(opened, schema)
             powerSyncDb = opened
@@ -487,10 +472,6 @@ class MoniMedSyncManager(
         }
     }
 
-    /**
-     * Stops sync and clears both PowerSync internal tables (`ps_*`) and all local Room raw tables
-     * without queueing remote `DELETE` mutations in `ps_crud`.
-     */
     private suspend fun clearLocalTablesLocked(ps: PowerSyncDatabase) {
         isSyncConnected = false
         runCatching { ps.disconnectAndClear() }
@@ -634,12 +615,11 @@ class MoniMedSyncManager(
         }
     }
 
-    /** Signs the dependent patient in anonymously and links the device using the 6-digit code. */
     override suspend fun linkPatientWithCode(code: String): String {
         syncMutex.withLock {
             val ps = ensureOpenPowerSyncLocked()
             val existingSession = supabase.auth.currentSessionOrNull()
-            // Never reuse a previous caregiver/autonomous user session when linking a dependent device.
+            // Nunca reutilizar uma sessão anterior de cuidador/autónomo ao associar um dependente.
             if (existingSession?.user?.isAnonymous != true) {
                 if (existingSession != null) {
                     signOutSupabaseLocally()
@@ -662,8 +642,7 @@ class MoniMedSyncManager(
         withTimeoutOrNull(FIRST_SYNC_WAIT_TIMEOUT) {
             ps.waitForFirstSync()
         }
-        // Fallback: if initial PowerSync snapshot hasn't written the patient row yet, seed it
-        // directly with CRUD triggers temporarily paused so no invalid dependent INSERT enters ps_crud.
+        // Se o snapshot inicial ainda não escreveu o utente, semeia com os triggers em pausa para evitar INSERT inválido.
         if (roomDb.patientDao().getById(patientId) == null) {
             val remotePatient = try {
                 fetchRemotePatient(patientId)
@@ -870,7 +849,7 @@ class MoniMedSyncManager(
     override suspend fun signOut() {
         syncMutex.withLock {
             val ps = ensureOpenPowerSyncLocked()
-            // Clear auth state before truncating Room so collectors never see Authenticated + empty DB.
+            // Limpa a autenticação antes de truncar o Room para evitar sessão autenticada com BD vazia.
             signOutSupabaseLocally()
             clearLocalTablesLocked(ps)
         }
@@ -929,16 +908,10 @@ internal fun isFatalPostgresError(code: String?): Boolean {
     return FATAL_POSTGRES_CODE_PATTERNS.any { it.matches(normalized) }
 }
 
-/**
- * Discards a queued CRUD transaction only when Supabase returns an actual [PostgrestRestException]
- * carrying a non-retryable Postgres SQLSTATE. Network/offline errors and stale state never discard.
- */
+// Só descarta erros fatais reais do Postgres; falhas de rede permanecem na fila para repetição.
 internal fun shouldDiscardCrudException(throwable: Throwable): Boolean =
     throwable is PostgrestRestException && isFatalPostgresError(throwable.code)
 
-/**
- * Stateless PowerSync [MutationUploader] replacing deprecated `SupabaseConnector`.
- */
 private class MoniMedSupabaseUploader(
     private val supabaseClient: SupabaseClient,
     private val roomDb: MoniMedDatabase,
@@ -1047,7 +1020,7 @@ private class MoniMedSupabaseUploader(
                     filter { eq("id", entry.id) }
                 }.decodeList<IdOnlyDto>()
                 if (updated.isEmpty()) {
-                    // PostgREST returns 204/[] when no row matched; recover by upserting full local row.
+                    // O PostgREST devolve 204/[] se a linha não existir; recupera com upsert da linha completa.
                     val fullRow = readLocalRowAsJson(entry.table, entry.id)
                     if (fullRow != null) {
                         table.upsert(fullRow) {

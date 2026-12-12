@@ -51,9 +51,6 @@ import pt.ubi.di.pdm.monimed.ui.state.classifyBloodPressure
 import pt.ubi.di.pdm.monimed.ui.state.isValidBloodPressureReading
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Caregiver blood pressure history screen filtered by patient, with add and delete support.
- */
 @Composable
 fun CaregiverBloodPressureScreen(
     patients: List<PatientUi>,

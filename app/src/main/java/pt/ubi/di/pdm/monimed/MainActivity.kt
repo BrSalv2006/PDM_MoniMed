@@ -10,10 +10,6 @@ import pt.ubi.di.pdm.monimed.ui.MoniMedApp
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 import pt.ubi.di.pdm.monimed.ui.viewmodel.MoniMedViewModel
 
-/**
- * Main Activity for the MoniMed application.
- * Holds the system splash screen until local session restoration completes, then hosts [MoniMedApp].
- */
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MoniMedViewModel by viewModels { MoniMedViewModel.Factory }

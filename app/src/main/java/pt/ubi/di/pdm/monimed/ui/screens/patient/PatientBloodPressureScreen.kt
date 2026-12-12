@@ -66,9 +66,6 @@ import pt.ubi.di.pdm.monimed.ui.state.isValidBloodPressureReading
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Blood pressure recording screen for Dependent and Autonomous Patients.
- */
 @Composable
 fun PatientBloodPressureScreen(
     latestRecord: BloodPressureUi?,

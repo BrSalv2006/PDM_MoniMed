@@ -50,9 +50,6 @@ import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Caregiver medication inventory and schedule overview filtered by patient.
- */
 @Composable
 fun CaregiverMedicationsScreen(
     patients: List<PatientUi>,

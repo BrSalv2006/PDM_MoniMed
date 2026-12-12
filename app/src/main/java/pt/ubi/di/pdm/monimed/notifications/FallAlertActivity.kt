@@ -14,10 +14,6 @@ import pt.ubi.di.pdm.monimed.R
 import pt.ubi.di.pdm.monimed.ui.components.SosEmergencyContent
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Full-screen lockscreen-capable Activity launched when accelerometer fall detection confirms a fall.
- * Observes [FallDetectionService.alertUiState] so countdown cancellation and SOS dispatch remain single-source.
- */
 class FallAlertActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {

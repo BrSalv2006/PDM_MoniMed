@@ -97,9 +97,6 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import kotlin.time.Duration.Companion.seconds
 
-/**
- * Accessible home screen shared by Dependent and Autonomous Patients.
- */
 @Composable
 fun PatientHomeScreen(
     patientName: String,
@@ -554,7 +551,6 @@ fun PatientHomeScreen(
                 }
             }
 
-            // Next dose highlight card (shown only within [-30m, +2h] of scheduled intake time)
             val allDosesDoneToday = dueSlot == null && !hasPendingDosesToday
             Card(
                 modifier = Modifier.fillMaxWidth(),

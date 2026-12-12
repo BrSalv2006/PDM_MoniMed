@@ -53,9 +53,6 @@ import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Passwordless phone OTP login screen shared by Caregivers and Autonomous Patients.
- */
 @Composable
 fun CaregiverLoginScreen(
     onRequestOtp: (phone: String) -> Unit,

@@ -82,7 +82,6 @@ import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.SosEmergencyBackground
 import java.util.Locale
 
-/** Safe system-bar + display-cutout insets preserving edge-to-edge backgrounds without double IME padding. */
 val moniMedSafeContentInsets: WindowInsets
     @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
 
@@ -96,7 +95,6 @@ val moniMedNavigationBarInsets: WindowInsets
         WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
     )
 
-/** Resolves the semantic display color for this ESC/ESH blood pressure status tier. */
 @Composable
 fun BloodPressureStatus.statusColor(simplifiedForPatient: Boolean = false): Color {
     val statusColors = LocalMoniMedStatusColors.current
@@ -112,7 +110,6 @@ fun BloodPressureStatus.statusColor(simplifiedForPatient: Boolean = false): Colo
     }
 }
 
-/** Displays a blood pressure reading summary card shared by caregiver and patient histories. */
 @Composable
 fun BloodPressureRecordCard(
     record: BloodPressureUi,
@@ -197,7 +194,6 @@ fun BloodPressureRecordCard(
     }
 }
 
-/** Shared centered numeric systolic/diastolic inputs for Patient and Caregiver BP recording forms. */
 @Composable
 fun BloodPressureInputsRow(
     systolicState: TextFieldState,
@@ -263,7 +259,6 @@ fun BloodPressureInputsRow(
     }
 }
 
-/** Urgent modal alert shown when a recorded blood pressure reaches ESC/ESH Grade 3 (Crisis). */
 @Composable
 fun BloodPressureCrisisDialog(
     systolic: Int,
@@ -353,7 +348,6 @@ fun BloodPressureCrisisDialog(
     )
 }
 
-/** Shared schedule-slot toggle chips + primary mark/undo button reused across Patient & Caregiver screens. */
 @Composable
 fun MedicationDoseToggleControls(
     medication: MedicationUi,
@@ -466,7 +460,6 @@ fun MedicationDoseToggleControls(
     }
 }
 
-/** Displays a scheduled medical appointment with edit and delete actions. */
 @Composable
 fun AppointmentCard(
     appointment: AppointmentUi,
@@ -602,7 +595,6 @@ fun AppointmentCard(
     }
 }
 
-/** Confirms signing out or switching accounts, warning about unsynced local changes when present. */
 @Composable
 fun SignOutConfirmDialog(
     title: String,
@@ -654,7 +646,6 @@ fun SignOutConfirmDialog(
     )
 }
 
-/** Prompts the user to enable Android 14+ full-screen intent alerts on the lockscreen. */
 @Composable
 fun FullScreenIntentWarningCard(
     title: String,
@@ -726,7 +717,6 @@ fun FullScreenIntentWarningCard(
     }
 }
 
-/** Displays centered informational and error feedback banners on authentication forms. */
 @Composable
 fun AuthMessageBanners(
     infoMessage: String?,
@@ -756,7 +746,6 @@ fun AuthMessageBanners(
     }
 }
 
-/** Shared blood pressure deletion confirmation dialog used across Caregiver and Autonomous history screens. */
 @Composable
 fun BloodPressureDeleteDialog(
     record: BloodPressureUi,
@@ -807,7 +796,6 @@ fun BloodPressureDeleteDialog(
     )
 }
 
-/** Shared 24-hour Material 3 time picker dialog with dial/keyboard toggle. */
 @Composable
 fun MoniMedTimePickerDialog(
     title: String,

@@ -80,9 +80,6 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/**
- * Shared appointment creation and editing form for both Caregivers and Autonomous Patients.
- */
 @Composable
 fun AppointmentFormScreen(
     onSave: (
@@ -357,8 +354,7 @@ private fun AppointmentPickerField(
     val valueText = state.text.toString().ifBlank { placeholder }
     val accessibleText = stringResource(R.string.appointment_form_picker_value_cd, label, valueText)
 
-    // Overlay a transparent clickable Box above the disabled OutlinedTextField so BasicTextField
-    // never intercepts touch events while TalkBack announces a single Button with the chosen value.
+    // Caixa clicável transparente sobre o campo desativado para evitar toques no BasicTextField e unificar o botão no TalkBack.
     Box(modifier = Modifier.fillMaxWidth()) {
         OutlinedTextField(
             state = state,

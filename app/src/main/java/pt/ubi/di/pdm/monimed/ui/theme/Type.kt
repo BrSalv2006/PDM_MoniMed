@@ -6,9 +6,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/**
- * Material 3 typography scale tuned for crisp legibility across elderly and caregiver flows.
- */
 val MoniMedTypography = Typography(
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,

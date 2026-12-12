@@ -14,7 +14,6 @@ internal val TIME_SLOT_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPatter
 private const val DUE_BEFORE_MINUTES = 30L
 private const val DUE_AFTER_MINUTES = 120L
 
-/** Ordered notification milestones relative to a medication's scheduled intake time. */
 enum class MedicationReminderStage(val offsetMinutes: Long) {
     BEFORE_30M(-30L),
     AT_TIME(0L),
@@ -29,7 +28,6 @@ enum class MedicationReminderStage(val offsetMinutes: Long) {
     }
 }
 
-/** Represents the earliest untaken medication slot currently inside the [-30 min, +2h] window. */
 data class DueMedicationSlot(
     val scheduledAt: LocalDateTime,
     val medications: List<MedicationUi>
@@ -37,7 +35,6 @@ data class DueMedicationSlot(
     val slot: String get() = scheduledAt.format(TIME_SLOT_FORMATTER)
 }
 
-/** Parses a `"HH:mm"` schedule token into a [LocalTime], returning `null` if malformed. */
 fun parseScheduleSlot(slot: String): LocalTime? =
     runCatching { LocalTime.parse(slot.trim(), TIME_SLOT_FORMATTER) }.getOrNull()
 

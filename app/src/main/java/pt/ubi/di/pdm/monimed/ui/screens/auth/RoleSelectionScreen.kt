@@ -40,9 +40,6 @@ import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Initial profile selection screen: Dependent Patient, Autonomous Patient, or Caregiver.
- */
 @Composable
 fun RoleSelectionScreen(
     onSelectDependentPatient: () -> Unit,

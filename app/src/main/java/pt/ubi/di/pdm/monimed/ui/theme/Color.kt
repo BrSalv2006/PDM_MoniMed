@@ -2,7 +2,6 @@ package pt.ubi.di.pdm.monimed.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Material 3 Light color tokens (clinical health blue + high-contrast neutrals)
 val PrimaryLight = Color(0xFF1565C0)
 val OnPrimaryLight = Color(0xFFFFFFFF)
 val PrimaryContainerLight = Color(0xFFDCEBFF)
@@ -27,7 +26,6 @@ val SurfaceVariantLight = Color(0xFFEBF0F7)
 val OnSurfaceVariantLight = Color(0xFF4B5B6B)
 val OutlineLight = Color(0xFFCDD8E5)
 
-// Material 3 Dark color tokens
 val PrimaryDark = Color(0xFF90CAF9)
 val OnPrimaryDark = Color(0xFF002F65)
 val PrimaryContainerDark = Color(0xFF0D3B66)
@@ -52,7 +50,6 @@ val SurfaceVariantDark = Color(0xFF24303F)
 val OnSurfaceVariantDark = Color(0xFFB0C2D4)
 val OutlineDark = Color(0xFF394A5C)
 
-// Adaptive clinical status tokens (Light & Dark accessible pairs)
 val StatusLowLight = Color(0xFF0277BD)
 val StatusLowDark = Color(0xFF81D4FA)
 val StatusSuccessLight = Color(0xFF2E7D32)
@@ -62,6 +59,5 @@ val StatusWarningDark = Color(0xFFFFCC80)
 val SosRedLight = Color(0xFFC62828)
 val SosRedDark = Color(0xFFFF8A80)
 
-// Deliberate high-visibility tokens for full-screen emergency SOS surfaces
 val SosEmergencyBackground = SosRedLight
 val OnSosEmergency = Color(0xFFFFFFFF)

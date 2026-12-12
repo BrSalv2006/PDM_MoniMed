@@ -24,11 +24,6 @@ import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
 private val sosLogger = Logger.withTag("PatientSosScreen")
 
-/**
- * SOS confirmation screen with a 5-second safety countdown.
- * Dependent patients notify their Caregiver via push notification;
- * Autonomous patients record the SOS event and dial or message their configured SOS contact.
- */
 @Composable
 fun PatientSosScreen(
     patientName: String,
@@ -66,7 +61,7 @@ fun PatientSosScreen(
         if (!sent) {
             sent = true
             clearPendingFallAlert()
-            // Dispatch immediately via ViewModel/repository scope so closing or locking never cancels SOS.
+            // Envia de imediato no ViewModel/repositório para não cancelar o SOS se o ecrã fechar.
             onSendSosNow(capturedLat, capturedLng)
         }
     }

@@ -68,10 +68,6 @@ internal data class ReminderAccount(
     }
 }
 
-/**
- * Schedules and dispatches local dose reminders (-30m, 0m, +30m, +1h, +1h30)
- * and +2h caregiver escalation alerts for untaken medication slots.
- */
 object MedicationReminderScheduler {
 
     private const val PREFS_NAME = "monimed_med_alarms"
@@ -142,7 +138,6 @@ object MedicationReminderScheduler {
         val key: String get() = "$doseDate|$slot|${stage.offsetMinutes}"
     }
 
-    /** Reconciles scheduled [AlarmManager] triggers with the patient's active untaken doses. */
     @Synchronized
     internal fun syncAlarms(
         context: Context,
@@ -155,15 +150,14 @@ object MedicationReminderScheduler {
         val previousKeys = prefs.getStringSet(KEY_ACTIVE_ALARMS, emptySet()).orEmpty()
 
         val dueKeys = mutableSetOf<String>()
-        // The two-hour escalation is sent to the caregiver, independently of local notifications.
+        // O alerta de 2h para o cuidador é enviado mesmo com lembretes locais desligados.
         val localEnabled = account != null && isEnabled(appContext, account)
         val stages = MedicationReminderStage.entries.filter {
             if (it == MedicationReminderStage.MISSED_120M) account?.dependent == true else localEnabled
         }
         val eligible = medications.filter { account?.owns(it.patientId) == true }
         val targets = buildUpcomingTargets(eligible, ZonedDateTime.now(), dueKeys, stages)
-        // A sibling alarm can renew the schedule while Android still has a due
-        // broadcast queued. Keep its PendingIntent without scheduling it again.
+        // Um alarme irmão pode renovar a agenda com um broadcast pendente; mantém o PendingIntent sem reagendar.
         val sameOwner = prefs.getString(KEY_OWNER, null) == account?.key
         val desiredKeys = targets.map { it.key }.toSet() +
             if (sameOwner) previousKeys.intersect(dueKeys) else emptySet()
@@ -218,7 +212,7 @@ object MedicationReminderScheduler {
         val result = mutableListOf<AlarmTarget>()
 
         for (targetDate in listOf(today.minusDays(1), today, tomorrow, tomorrow.plusDays(1))) {
-            // An early confirmation can leave tomorrow with no alarm to renew the schedule.
+            // Uma confirmação antecipada pode deixar amanhã sem alarme para renovar a agenda.
             if (targetDate > tomorrow && result.isNotEmpty()) break
             val dateStr = targetDate.toString()
             val pendingSlots = activeMeds

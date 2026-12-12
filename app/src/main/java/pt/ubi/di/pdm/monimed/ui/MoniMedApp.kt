@@ -137,10 +137,6 @@ private val RootNavSavedStateConfig = SavedStateConfiguration {
     }
 }
 
-/**
- * Root Jetpack Compose application router powered by Navigation 3 ([NavDisplay] + [rememberNavBackStack]).
- * Switches cleanly between Auth, Caregiver, Dependent Patient, and Autonomous Patient flows.
- */
 @Composable
 fun MoniMedApp(
     modifier: Modifier = Modifier,
@@ -265,6 +261,7 @@ fun MoniMedApp(
     LaunchedEffect(activeSessionRole, initializing) {
         when (activeSessionRole) {
             ActiveSessionRole.DISCONNECTED -> {
+                // Só limpa as preferências após o arranque inicial para não apagar escolhas no splash.
                 if (!initializing) {
                     runtimePromptedForRole = null
                     onboardingDismissedForRole = null
@@ -341,7 +338,7 @@ fun MoniMedApp(
                 MedicationReminderScheduler.syncAlarms(context, medications, account)
             }
         } else {
-            // Empty initial StateFlow values must not erase saved alarms while Room loads.
+            // Os StateFlows iniciais vazios não devem apagar alarmes guardados enquanto o Room carrega.
             try {
                 withContext(Dispatchers.IO) {
                     MedicationReminderScheduler.rescheduleFromDatabase(context)

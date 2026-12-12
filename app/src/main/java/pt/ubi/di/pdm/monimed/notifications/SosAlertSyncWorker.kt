@@ -21,10 +21,6 @@ import pt.ubi.di.pdm.monimed.MoniMedApplication
 import pt.ubi.di.pdm.monimed.R
 import java.util.concurrent.TimeUnit
 
-/**
- * Guaranteed background WorkManager retry worker that dispatches unresolved urgent alerts
- * and triggers PowerSync uploads once connectivity returns after Doze or app freezing.
- */
 class SosAlertSyncWorker(
     appContext: Context,
     params: WorkerParameters

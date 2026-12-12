@@ -52,18 +52,12 @@ internal class AccountRoleMismatchException(val isAccountAutonomous: Boolean) : 
 
 internal class CaregiverPinRateLimitedException : IllegalStateException()
 
-/**
- * Localized SOS text fields injected from Android string resources so [MoniMedRepository] remains JVM-testable.
- */
 data class SosAlertText(
     val title: String,
     val description: String,
     val timeLabel: String
 )
 
-/**
- * Local DAO bundle decoupling [MoniMedRepository] from concrete Room database creation during unit tests.
- */
 data class MoniMedLocalStore(
     val userProfile: UserProfileDao,
     val patient: PatientDao,
@@ -84,9 +78,6 @@ data class MoniMedLocalStore(
     )
 }
 
-/**
- * Structured-concurrency safe replacement for `kotlin.runCatching`: always rethrows [CancellationException].
- */
 suspend inline fun <T> suspendRunCatching(crossinline block: suspend () -> T): Result<T> =
     try {
         Result.success(block())
@@ -96,9 +87,6 @@ suspend inline fun <T> suspendRunCatching(crossinline block: suspend () -> T): R
         Result.failure(e)
     }
 
-/**
- * Repository contract observed and mutated by [pt.ubi.di.pdm.monimed.ui.viewmodel.MoniMedViewModel].
- */
 interface MoniMedRepositoryContract {
     val sessionStatus: Flow<SessionStatus>
     fun observeCurrentProfile(): Flow<UserProfileEntity?>
@@ -742,6 +730,7 @@ class MoniMedRepository(
         try {
             delivered = backend.dispatchAlertImmediate(alert)
         } finally {
+            // Garante o agendamento do Worker mesmo se a coroutine for cancelada durante o envio.
             if (!delivered) {
                 backend.enqueueBackgroundAlertFlush()
             }

@@ -155,12 +155,10 @@ class MoniMedMappingTest {
         ).toUi(LocalDate.of(2026, 11, 20).atStartOfDay())
         assertFalse(expiredAppointment.isUpcoming)
 
-        // Strict date validation tests
         assertNull(parseAppointmentDate("31/04/2026"))
         assertNull(parseAppointmentDate("29/02/2025"))
         assertEquals(LocalDate.of(2024, 2, 29), parseAppointmentDate("29/02/2024"))
 
-        // Appointment date & time upcoming tests (reference: today 2026-11-20 at 18:00)
         val refTime = LocalDateTime.of(2026, 11, 20, 18, 0)
         val pastToday = AppointmentEntity(
             id = "appt-1",
@@ -248,10 +246,7 @@ class MoniMedMappingTest {
         )
         val remoteCleared = SessionStatus.NotAuthenticated(isSignOut = false)
 
-        // Dependent patient stays active offline and even if remote session drops unexpectedly
-        assertEquals(
-            ActiveSessionRole.DEPENDENT_PATIENT,
-            resolveActiveSessionRole(
+        assertEquals(ActiveSessionRole.DEPENDENT_PATIENT, resolveActiveSessionRole(
                 isExplicitSignOut = false,
                 sessionStatus = offlineFailure,
                 profileType = null,
@@ -268,10 +263,7 @@ class MoniMedMappingTest {
             )
         )
 
-        // Explicit sign out disconnects cleanly
-        assertEquals(
-            ActiveSessionRole.DISCONNECTED,
-            resolveActiveSessionRole(
+        assertEquals(ActiveSessionRole.DISCONNECTED, resolveActiveSessionRole(
                 isExplicitSignOut = true,
                 sessionStatus = remoteCleared,
                 profileType = "CAREGIVER",
@@ -279,10 +271,7 @@ class MoniMedMappingTest {
             )
         )
 
-        // Cold launch with zero local data stays disconnected
-        assertEquals(
-            ActiveSessionRole.DISCONNECTED,
-            resolveActiveSessionRole(
+        assertEquals(ActiveSessionRole.DISCONNECTED, resolveActiveSessionRole(
                 isExplicitSignOut = false,
                 sessionStatus = remoteCleared,
                 profileType = null,
@@ -347,16 +336,13 @@ class MoniMedMappingTest {
             takenSlotsToday = setOf("08:00")
         )
 
-        // Too early for 20:00 -> 19:29 is 31m early
         assertFalse(isSlotWithinDueWindow("20:00", LocalTime.of(19, 29)))
         assertNull(findCurrentDueMedicationSlot(listOf(med), LocalTime.of(19, 29)))
 
-        // Enters window at 19:30 (30m before) and remains until 22:00 (+2h)
         assertTrue(isSlotWithinDueWindow("20:00", LocalTime.of(19, 30)))
         assertEquals("20:00", findCurrentDueMedicationSlot(listOf(med), LocalTime.of(19, 30))?.slot)
         assertEquals("20:00", findCurrentDueMedicationSlot(listOf(med), LocalTime.of(22, 0))?.slot)
 
-        // Exits window after 2h01m
         assertFalse(isSlotWithinDueWindow("20:00", LocalTime.of(22, 1)))
         assertNull(findCurrentDueMedicationSlot(listOf(med), LocalTime.of(22, 1)))
     }
@@ -452,10 +438,8 @@ class MoniMedMappingTest {
             stages = listOf(MedicationReminderStage.MISSED_120M)
         )
 
-        // Today & tomorrow taken -> schedules tomorrow+1 (2026-12-13) renewal
         assertTrue(targets.any { it.doseDate == "2026-12-13" && it.stage == MedicationReminderStage.MISSED_120M })
         assertTrue(targets.all { it.stage == MedicationReminderStage.MISSED_120M })
-        // Yesterday 08:00 + 120m was in the past -> captured in dueKeys
         assertTrue(dueKeys.contains("2026-12-10|08:00|120"))
     }
 

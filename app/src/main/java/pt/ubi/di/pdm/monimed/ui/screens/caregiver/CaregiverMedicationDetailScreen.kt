@@ -52,9 +52,6 @@ import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Medication detail screen for caregivers showing stock, schedules, and edit/delete actions.
- */
 @Composable
 fun CaregiverMedicationDetailScreen(
     medication: MedicationUi,

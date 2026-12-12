@@ -50,9 +50,6 @@ import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.OnSosEmergency
 import pt.ubi.di.pdm.monimed.ui.theme.SosEmergencyBackground
 
-/**
- * Shared full-screen SOS countdown and confirmation UI used by both manual SOS and automatic fall detection.
- */
 @Composable
 fun SosEmergencyContent(
     isSent: Boolean,

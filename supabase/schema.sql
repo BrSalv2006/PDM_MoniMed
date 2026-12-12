@@ -1,12 +1,4 @@
--- MoniMed - Supabase PostgreSQL Schema, RLS, RPC, FCM Trigger & PowerSync Publication
--- Aligned with the 3 user flows: Dependent Patient, Autonomous Patient, and Multi-Patient Caregiver.
-
--- 0. EXTENSIONS
 create extension if not exists pg_net with schema extensions;
-
--- 1. TABLES
--- UUID primary keys enable offline-first inserts via PowerSync.
--- `schedules` is stored as JSON/TEXT for compatibility with PowerSync raw tables + Room @ColumnTypeConverter.
 
 create table if not exists public.user_profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -38,20 +30,19 @@ create table if not exists public.medications (
   patient_id uuid not null references public.patients(id) on delete cascade,
   name text not null,
   dosage text not null,
-  schedules text not null default '[]', -- JSON array of HH:mm strings e.g. '["08:00","20:00"]'
+  schedules text not null default '[]',
   current_stock int not null default 0,
   minimum_stock int not null default 0,
   is_active boolean not null default true,
   unique (id, patient_id)
 );
 
--- Daily dose logs (lazy log-on-take with deterministic client UUID per medication/date/time)
 create table if not exists public.doses (
   id uuid primary key default gen_random_uuid(),
   patient_id uuid not null references public.patients(id) on delete cascade,
   medication_id uuid not null,
-  dose_date text not null,              -- YYYY-MM-DD
-  scheduled_time text not null,         -- HH:mm
+  dose_date text not null,
+  scheduled_time text not null,
   taken boolean not null default true,
   taken_at timestamptz,
   created_at timestamptz not null default now(),
@@ -63,9 +54,9 @@ create table if not exists public.appointments (
   id uuid primary key default gen_random_uuid(),
   patient_id uuid not null references public.patients(id) on delete cascade,
   specialty text not null,
-  date text not null,       -- e.g. "24/11/2026"
-  short_date text not null, -- e.g. "24 Nov"
-  time text not null,       -- e.g. "10:30"
+  date text not null,
+  short_date text not null,
+  time text not null,
   location text not null,
   notes text
 );
@@ -73,7 +64,7 @@ create table if not exists public.appointments (
 create table if not exists public.blood_pressure_records (
   id uuid primary key default gen_random_uuid(),
   patient_id uuid not null references public.patients(id) on delete cascade,
-  recorded_label text not null, -- e.g. "20 Nov 2026, 09:15"
+  recorded_label text not null,
   systolic int not null,
   diastolic int not null,
   recorded_at timestamptz not null default now()
@@ -92,7 +83,7 @@ create table if not exists public.alerts (
   created_at timestamptz not null default now()
 );
 
--- Internal rate-limiting tables for 6-digit code linking (not exposed to Data API or PowerSync)
+-- Tabelas internas de limitação de tentativas (não expostas à Data API nem ao PowerSync)
 create table if not exists public.link_attempts (
   user_id uuid primary key,
   failures int not null default 0,
@@ -105,12 +96,11 @@ create table if not exists public.link_code_attempts (
   blocked_until timestamptz
 );
 
--- Server-only ledger tracking whether a taken dose actually decremented medication stock
+-- Registo exclusivo do servidor para evitar incrementos falsos quando o stock já está a zero
 create table if not exists public.dose_stock_ledger (
   dose_id uuid primary key references public.doses(id) on delete cascade
 );
 
--- Indexes for fast FK joins, cascades, and RLS lookups
 create index if not exists idx_patients_caregiver on public.patients(caregiver_id);
 create index if not exists idx_patients_patient_auth on public.patients(patient_auth_id);
 create index if not exists idx_medications_patient on public.medications(patient_id);
@@ -120,7 +110,6 @@ create index if not exists idx_appointments_patient on public.appointments(patie
 create index if not exists idx_blood_pressure_patient on public.blood_pressure_records(patient_id);
 create index if not exists idx_alerts_patient on public.alerts(patient_id);
 
--- 2. ROW LEVEL SECURITY (RLS)
 alter table public.user_profiles enable row level security;
 alter table public.patients enable row level security;
 alter table public.medications enable row level security;
@@ -153,7 +142,6 @@ $$;
 revoke all on function private.has_patient_access(uuid) from public, anon;
 grant execute on function private.has_patient_access(uuid) to authenticated;
 
--- `user_profiles`: non-anonymous authenticated owners only
 create policy "Users manage own profile"
   on public.user_profiles for all
   to authenticated
@@ -166,7 +154,6 @@ create policy "Users manage own profile"
     and coalesce(((select auth.jwt())->>'is_anonymous')::boolean, false) = false
   );
 
--- `patients`: single SELECT policy + non-anonymous caregiver write policies
 create policy "Read accessible patients"
   on public.patients for select
   to authenticated
@@ -200,7 +187,6 @@ create policy "Caregiver deletes patients"
     and coalesce(((select auth.jwt())->>'is_anonymous')::boolean, false) = false
   );
 
--- `medications` and `appointments`: dependent patients have read-only access
 create policy "Read accessible medications"
   on public.medications for select
   to authenticated
@@ -403,7 +389,6 @@ create policy "Caregiver deletes alerts"
     )
   );
 
--- 3. STOCK SYNC TRIGGER & SOS PUSH TRIGGER
 create or replace function public.sync_stock_on_dose()
 returns trigger
 language plpgsql
@@ -495,7 +480,6 @@ create trigger trg_notify_sos_alert
   when (new.type in ('SOS', 'MISSED_DOSE', 'BP_CRISIS') and new.resolved = false)
   execute function public.notify_sos_alert();
 
--- 4. RPC FOR DEPENDENT PATIENT 6-DIGIT CODE LINKING
 create or replace function public.link_patient(p_code text)
 returns uuid
 language plpgsql
@@ -605,10 +589,11 @@ begin
             end;
     end if;
 
+    -- Devolve null em vez de RAISE EXCEPTION para não reverter os contadores de tentativas.
     return null;
   end if;
 
-  -- Clear any prior patient row bound to this anonymous session before claiming the new one.
+  -- Limpa qualquer utente anterior associado a esta sessão anónima antes de vincular o novo.
   update public.patients
      set patient_auth_id = null
    where patient_auth_id = v_uid
@@ -620,6 +605,7 @@ begin
      and (patient_auth_id is null or patient_auth_id = v_uid);
 
   if not found then
+    -- Devolve null em vez de RAISE EXCEPTION para não reverter os contadores de tentativas.
     return null;
   end if;
 
@@ -733,7 +719,6 @@ revoke all on table public.link_attempts, public.link_code_attempts, public.dose
 revoke all on all tables in schema public from public, anon;
 revoke truncate, references, trigger on all tables in schema public from authenticated;
 
--- 5. POWERSYNC PUBLICATION
 do $$
 begin
   if not exists (select 1 from pg_publication where pubname = 'powersync') then

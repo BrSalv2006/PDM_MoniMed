@@ -39,9 +39,6 @@ import pt.ubi.di.pdm.monimed.ui.state.AppointmentUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Caregiver appointments overview filtered by patient with add/edit/delete actions.
- */
 @Composable
 fun CaregiverAppointmentsScreen(
     patients: List<PatientUi>,

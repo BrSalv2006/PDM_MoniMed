@@ -39,9 +39,6 @@ import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureUi
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Historical blood pressure records list for Autonomous Patients.
- */
 @Composable
 fun AutonomousBloodPressureHistoryScreen(
     records: List<BloodPressureUi>,

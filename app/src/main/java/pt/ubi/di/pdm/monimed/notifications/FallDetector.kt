@@ -3,11 +3,6 @@ package pt.ubi.di.pdm.monimed.notifications
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-/**
- * Pure accelerometer fall-detection state machine calibrated for real-world body falls:
- * weightlessness/drop dip (or sharp impact peak), cushioned impact spike, and brief post-impact stillness
- * tolerant of minor body settling before cancelling only on sustained motion.
- */
 class FallDetector(
     private val freeFallThresholdMs2: Float = 4.9f,
     private val impactThresholdMs2: Float = 22.5f,
@@ -33,10 +28,6 @@ class FallDetector(
     private var stillnessSamples = 0
     private var activeMotionSamples = 0
 
-    /**
-     * Feeds an accelerometer sample `(x, y, z)` in m/s² with monotonic event time in milliseconds.
-     * Returns `true` exactly once when a fall is confirmed and enters cooldown.
-     */
     fun onAccelerometerSample(x: Float, y: Float, z: Float, timestampMs: Long): Boolean {
         if (timestampMs < cooldownUntilMs) return false
 

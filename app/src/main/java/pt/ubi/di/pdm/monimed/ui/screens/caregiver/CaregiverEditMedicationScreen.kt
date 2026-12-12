@@ -65,9 +65,6 @@ import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Shared medication creation and editing form supporting multiple daily schedules.
- */
 @Composable
 fun CaregiverEditMedicationScreen(
     onSave: (

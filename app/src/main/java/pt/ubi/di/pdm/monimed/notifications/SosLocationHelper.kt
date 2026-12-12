@@ -29,24 +29,18 @@ data class GeoCoordinates(
 private val locationLogger = Logger.withTag("SosLocation")
 private const val RECENT_LOCATION_MAX_AGE_MS = 120_000L
 
-/** Checks whether the app holds either fine or coarse location permission right now. */
 fun hasLocationPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
 
-/** Returns `true` if device location services are enabled and permission is granted. */
 fun canUseBackgroundLocationFgs(context: Context): Boolean {
     if (!hasLocationPermission(context)) return false
     val manager = context.getSystemService(LocationManager::class.java) ?: return false
     return LocationManagerCompat.isLocationEnabled(manager)
 }
 
-/**
- * Captures the patient's current coordinates without blocking SOS dispatch beyond [timeoutMs].
- * Prefers a recent cached fix (< 2 minutes old) before requesting a fresh provider fix.
- */
 suspend fun getCurrentCoordinatesOrNull(
     context: Context,
     timeoutMs: Long = 2_500L
@@ -124,7 +118,7 @@ private fun selectBestEnabledProvider(manager: LocationManager): String? {
             add(LocationManager.GPS_PROVIDER)
             add(LocationManager.NETWORK_PROVIDER)
         } else {
-            // On API 29-30 there is no FUSED_PROVIDER; NETWORK_PROVIDER resolves indoors within 1-4s.
+            // Na API 29-30 não existe FUSED_PROVIDER; NETWORK_PROVIDER resolve em interiores em 1-4s.
             add(LocationManager.NETWORK_PROVIDER)
             add(LocationManager.GPS_PROVIDER)
         }
@@ -134,15 +128,12 @@ private fun selectBestEnabledProvider(manager: LocationManager): String? {
     }
 }
 
-/** Formats coordinates cleanly for UI labels and accessibility announcements. */
 fun formatCoordinates(latitude: Double, longitude: Double): String =
     String.format(Locale.US, "%.5f, %.5f", latitude, longitude)
 
-/** Builds an HTTPS Google Maps link safe for SMS bodies and browser fallback. */
 fun buildGoogleMapsUrl(latitude: Double, longitude: Double): String =
     String.format(Locale.US, "https://maps.google.com/?q=%.6f,%.6f", latitude, longitude)
 
-/** Opens the coordinates directly in the device's Maps app or falls back to a browser map URL. */
 fun openMapLocation(
     context: Context,
     latitude: Double,

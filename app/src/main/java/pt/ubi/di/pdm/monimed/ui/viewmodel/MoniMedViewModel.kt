@@ -57,11 +57,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import pt.ubi.di.pdm.monimed.ui.state.observeScheduledMedications
 import pt.ubi.di.pdm.monimed.notifications.ReminderAccount
 
-/**
- * Shared MVVM ViewModel for the MoniMed application.
- * Uses constructor-injected [MoniMedRepositoryContract] and [SavedStateHandle] for testability
- * and process-death state restoration.
- */
 class MoniMedViewModel(
     private val repository: MoniMedRepositoryContract,
     private val savedStateHandle: SavedStateHandle
@@ -292,7 +287,6 @@ class MoniMedViewModel(
     }
 
     fun refreshCurrentDate() {
-        // ON_RESUME can follow a minute change without a date change.
         appointmentRefresh.value++
         val today = LocalDate.now().toString()
         if (currentDateFlow.value != today) {

@@ -47,9 +47,6 @@ import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.components.moniMedTopBarInsets
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Passwordless phone registration screen for Caregivers and Autonomous Patients.
- */
 @Composable
 fun CaregiverRegisterScreen(
     onRegister: (name: String, phone: String, sosPhone: String) -> Unit,

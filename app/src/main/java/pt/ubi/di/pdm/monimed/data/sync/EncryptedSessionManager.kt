@@ -64,10 +64,6 @@ internal object StoredAuthSessionSerializer : Serializer<StoredAuthSession> {
     }
 }
 
-/**
- * Android Keystore-backed Supabase [SessionManager] following Google's recommended standard:
- * Tink AEAD (`AES256_GCM` master key in `AndroidKeyStore`) + Jetpack DataStore [AeadSerializer].
- */
 class EncryptedSessionManager(
     context: Context,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -165,7 +161,7 @@ class EncryptedSessionManager(
         private const val MASTER_KEY_URI = "android-keystore://$MASTER_KEY_ALIAS"
         private const val SESSION_FILE_NAME = "monimed_auth_session.enc"
 
-        // encodeDefaults = true is mandatory so UserSession fields with default values survive restore.
+        // encodeDefaults = true é obrigatório para preservar campos com valor por omissão.
         private val userSessionJson = Json {
             encodeDefaults = true
             ignoreUnknownKeys = true

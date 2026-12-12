@@ -4,10 +4,6 @@ import androidx.annotation.StringRes
 import java.time.LocalDate
 import pt.ubi.di.pdm.monimed.R
 
-/**
- * UI models decoupled from Room 3 persistence, aligned with the 3 MoniMed user flows.
- */
-
 data class PatientUi(
     val id: String,
     val name: String,
@@ -43,9 +39,9 @@ data class AppointmentUi(
     val id: String,
     val patientId: String,
     val specialty: String,
-    val date: String,       // e.g. "24/11/2026"
-    val shortDate: String,  // e.g. "24 Nov"
-    val time: String,       // e.g. "10:30"
+    val date: String,
+    val shortDate: String,
+    val time: String,
     val location: String,
     val notes: String? = null,
     val isUpcoming: Boolean = true
@@ -64,10 +60,6 @@ enum class BloodPressureStatus(
     GRADE_3_CRISIS(R.string.bp_status_crisis, R.string.bp_status_high)
 }
 
-/**
- * Classifies office blood pressure according to the ESC/ESH 2018 guidelines
- * (plus clinical hypotension), evaluating highest severity first across both values.
- */
 fun classifyBloodPressure(systolic: Int, diastolic: Int): BloodPressureStatus = when {
     systolic >= 180 || diastolic >= 110 -> BloodPressureStatus.GRADE_3_CRISIS
     systolic >= 160 || diastolic >= 100 -> BloodPressureStatus.GRADE_2
@@ -93,7 +85,7 @@ fun isValidBloodPressureReading(systolic: Int?, diastolic: Int?): Boolean =
 data class BloodPressureUi(
     val id: String,
     val patientId: String,
-    val recordedLabel: String, // e.g. "20 Nov 2026, 09:15"
+    val recordedLabel: String,
     val systolic: Int,
     val diastolic: Int
 ) {

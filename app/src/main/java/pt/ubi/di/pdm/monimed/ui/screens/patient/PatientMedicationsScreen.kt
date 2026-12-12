@@ -53,9 +53,6 @@ import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Medication list and daily dose confirmation screen for Dependent and Autonomous Patients.
- */
 @Composable
 fun PatientMedicationsScreen(
     medications: List<MedicationUi>,

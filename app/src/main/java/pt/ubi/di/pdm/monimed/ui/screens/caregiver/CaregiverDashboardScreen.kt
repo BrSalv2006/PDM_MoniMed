@@ -72,9 +72,6 @@ import pt.ubi.di.pdm.monimed.ui.state.CaregiverDashboardUiState
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 
-/**
- * Caregiver home dashboard summarizing medication adherence, alerts, blood pressure, and next appointment.
- */
 @Composable
 fun CaregiverDashboardScreen(
     uiState: CaregiverDashboardUiState,
@@ -100,7 +97,6 @@ fun CaregiverDashboardScreen(
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
     ) {
-        // Hero Header (background stretches edge-to-edge; inner content clears status bars and landscape cutouts)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -166,7 +162,6 @@ fun CaregiverDashboardScreen(
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Medication Adherence Card
             MedicationAdherenceCard(
                 dosesCompleted = uiState.dosesCompletedToday,
                 totalDoses = uiState.totalDosesToday,
@@ -177,7 +172,6 @@ fun CaregiverDashboardScreen(
                 onManageMedications = onOpenMedications
             )
 
-            // Alerts Section
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -229,7 +223,6 @@ fun CaregiverDashboardScreen(
                 }
             }
 
-            // Blood Pressure & Agenda
             Text(
                 text = stringResource(R.string.dashboard_bp_agenda_title),
                 style = MaterialTheme.typography.titleMedium,
