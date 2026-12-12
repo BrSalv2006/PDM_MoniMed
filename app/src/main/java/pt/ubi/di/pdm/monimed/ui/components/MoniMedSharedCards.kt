@@ -167,20 +167,21 @@ fun BloodPressureRecordCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = badgeColor.copy(alpha = 0.14f)
-            ) {
-                Text(
-                    text = stringResource(badgeLabelRes),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = badgeColor,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = badgeColor.copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = stringResource(badgeLabelRes),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
             }
             if (onDelete != null) {
                 Spacer(modifier = Modifier.width(4.dp))

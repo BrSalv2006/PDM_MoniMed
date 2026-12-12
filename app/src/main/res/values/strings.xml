@@ -308,6 +308,7 @@
     <string name="patient_confirm_dose_now">CONFIRMAR TOMA AGORA</string>
     <string name="patient_all_doses_recorded">Todas as tomas previstas para hoje estão registadas.</string>
     <string name="patient_my_meds_title">A Minha Medicação</string>
+    <string name="patient_my_meds_summary">%1$s\n%2$s</string>
     <plurals name="patient_my_meds_active">
         <item quantity="one">%1$d medicamento ativo</item>
         <item quantity="other">%1$d medicamentos ativos</item>
@@ -319,9 +320,9 @@
     <string name="patient_bp_last_summary">Última: %1$d/%2$d mmHg (%3$s)</string>
     <string name="patient_bp_record_today">Registar medição de hoje</string>
     <string name="patient_my_appointments_title">As Minhas Consultas</string>
-    <string name="patient_next_appointment_summary">Próxima: %1$s · %2$s, %3$s</string>
+    <string name="patient_next_appointment_summary">Próxima: %1$s\n%2$s, %3$s</string>
     <string name="patient_manage_appointments">Gerir consultas médicas</string>
-    <string name="patient_dependent_next_appointment_detail">%1$s · %2$s às %3$s</string>
+    <string name="patient_dependent_next_appointment_detail">%1$s\n%2$s às %3$s</string>
 
     <string name="patient_meds_dosage_stock">%1$s · Stock: %2$d</string>
     <string name="patient_meds_schedules">Horários: %1$s</string>

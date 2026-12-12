@@ -83,11 +83,13 @@ object MedicationReminderScheduler {
     private fun preferences(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    internal fun isEnabled(context: Context, account: ReminderAccount): Boolean =
-        preferences(context).getBoolean(
+    internal fun isEnabled(context: Context, account: ReminderAccount): Boolean {
+        if (account.dependent) return true
+        return preferences(context).getBoolean(
             "$KEY_ENABLED:${account.key}",
             defaultLocalRemindersEnabled(account.caregiver)
         )
+    }
 
     internal fun canReceive(context: Context, account: ReminderAccount): Boolean =
         preferences(context).getString(KEY_OWNER, null) == account.key && isEnabled(context, account)
@@ -99,7 +101,8 @@ object MedicationReminderScheduler {
         medications: List<MedicationUi>,
         account: ReminderAccount
     ) {
-        preferences(context).edit { putBoolean("$KEY_ENABLED:${account.key}", enabled) }
+        val resolvedEnabled = if (account.dependent) true else enabled
+        preferences(context).edit { putBoolean("$KEY_ENABLED:${account.key}", resolvedEnabled) }
         syncAlarms(context, medications, account)
     }
 

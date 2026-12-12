@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.data.repository.parseAppointmentDate
 import pt.ubi.di.pdm.monimed.data.repository.parseAppointmentDateMillisOrToday
 import pt.ubi.di.pdm.monimed.ui.components.MoniMedTimePickerDialog
 import pt.ubi.di.pdm.monimed.ui.components.PatientDropdownSelector
@@ -73,6 +75,7 @@ import pt.ubi.di.pdm.monimed.ui.state.AppointmentUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
 import pt.ubi.di.pdm.monimed.ui.theme.MoniMedTheme
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -115,17 +118,32 @@ fun AppointmentFormScreen(
         val locationState = rememberTextFieldState(existingAppointment?.location.orEmpty())
         val notesState = rememberTextFieldState(existingAppointment?.notes.orEmpty())
 
+        val today = LocalDate.now()
+        val parsedAppointmentDate = parseAppointmentDate(dateState.text.toString())
         val canSave = specialtyState.text.isNotBlank() &&
-            dateState.text.isNotBlank() &&
+            parsedAppointmentDate != null &&
+            !parsedAppointmentDate.isBefore(today) &&
             timeState.text.isNotBlank() &&
             locationState.text.isNotBlank() &&
             (!showPatientSelector || selectedPatient != null)
 
         if (showDatePicker) {
-            val initialMillis = remember(dateState.text.toString()) {
-                parseAppointmentDateMillisOrToday(dateState.text.toString())
+            val todayUtcStartMillis = remember(today) {
+                today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
             }
-            val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+            val initialMillis = remember(dateState.text.toString(), todayUtcStartMillis) {
+                maxOf(parseAppointmentDateMillisOrToday(dateState.text.toString()), todayUtcStartMillis)
+            }
+            val datePickerState = rememberDatePickerState(
+                initialSelectedDateMillis = initialMillis,
+                selectableDates = object : SelectableDates {
+                    override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                        utcTimeMillis >= todayUtcStartMillis
+
+                    override fun isSelectableYear(year: Int): Boolean =
+                        year >= today.year
+                }
+            )
             DatePickerDialog(
                 onDismissRequest = { showDatePicker = false },
                 confirmButton = {

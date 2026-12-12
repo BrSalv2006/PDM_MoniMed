@@ -183,23 +183,6 @@ fun PatientHomeScreen(
         activeMedications.any { !it.takenToday }
     }
 
-    if (!isAutonomous && showAccountDialog) {
-        AlertDialog(
-            onDismissRequest = { showAccountDialog = false },
-            title = { Text(stringResource(R.string.settings_title)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    notificationSettings()
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAccountDialog = false }) {
-                    Text(stringResource(R.string.action_close))
-                }
-            }
-        )
-    }
-
     if (isAutonomous && showAccountDialog) {
         val editedSosPhoneState = rememberTextFieldState(autonomousSosPhone)
         var editedFallDetection by remember(fallDetectionEnabled) {
@@ -470,29 +453,32 @@ fun PatientHomeScreen(
                             Modifier
                         }
                     ) {
-                        Text(
-                            text = stringResource(R.string.label_greeting, patientName),
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        Text(
-                            text = stringResource(
-                                if (isAutonomous) {
-                                    R.string.patient_mode_autonomous
-                                } else {
-                                    R.string.patient_mode_dependent
-                                }
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (isAutonomous) {
+                            Text(
+                                text = stringResource(R.string.label_greeting, patientName),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            Text(
+                                text = stringResource(R.string.patient_mode_autonomous),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(R.string.patient_mode_dependent),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                        }
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showAccountDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = stringResource(R.string.settings_title)
-                        )
+                    if (isAutonomous) {
+                        IconButton(onClick = { showAccountDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = stringResource(R.string.settings_title)
+                            )
+                        }
                     }
                 }
             )
@@ -667,7 +653,7 @@ fun PatientHomeScreen(
                 icon = Icons.Default.Medication,
                 title = stringResource(R.string.patient_my_meds_title),
                 subtitle = stringResource(
-                    R.string.common_summary_pair,
+                    R.string.patient_my_meds_summary,
                     pluralStringResource(R.plurals.patient_my_meds_active, activeCount, activeCount),
                     pluralStringResource(R.plurals.patient_my_meds_pending, pendingCount, pendingCount)
                 ),

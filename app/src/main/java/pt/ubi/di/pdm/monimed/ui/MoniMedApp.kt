@@ -2,10 +2,13 @@ package pt.ubi.di.pdm.monimed.ui
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.ActivityInfo
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.edit
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -144,8 +147,20 @@ fun MoniMedApp(
     viewModel: MoniMedViewModel = viewModel(factory = MoniMedViewModel.Factory)
 ) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
 
     val activeSessionRole by viewModel.activeSessionRole.collectAsStateWithLifecycle()
+
+    DisposableEffect(activity, activeSessionRole) {
+        if (activity != null) {
+            activity.requestedOrientation = if (activeSessionRole == ActiveSessionRole.DEPENDENT_PATIENT) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+        onDispose {}
+    }
     val initializing by viewModel.isSessionInitializing.collectAsStateWithLifecycle()
     val needsRemoteReauth by viewModel.needsRemoteReauthBanner.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
