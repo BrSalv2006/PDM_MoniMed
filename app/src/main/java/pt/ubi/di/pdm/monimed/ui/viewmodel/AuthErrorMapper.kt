@@ -33,8 +33,10 @@ internal fun mapAuthFailureToUiText(
                     error.description?.contains("Demasiadas tentativas", ignoreCase = true) == true
                 ) ->
                 UiText.StringResource(R.string.auth_error_link_rate_limited)
-            isLinkingFlow ->
+            isLinkingFlow && error.statusCode in 400..499 ->
                 UiText.StringResource(R.string.auth_error_invalid_pin)
+            isLinkingFlow ->
+                UiText.StringResource(R.string.auth_error_network_unavailable)
             else ->
                 mapAuthErrorSlug(null, error.error, fallbackRes)
         }

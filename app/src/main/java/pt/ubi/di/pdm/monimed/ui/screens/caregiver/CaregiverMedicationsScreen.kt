@@ -13,17 +13,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,10 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import pt.ubi.di.pdm.monimed.R
+import pt.ubi.di.pdm.monimed.ui.components.CaregiverPatientScopedScaffold
 import pt.ubi.di.pdm.monimed.ui.components.MedicationDoseToggleControls
-import pt.ubi.di.pdm.monimed.ui.components.PatientDropdownSelector
-import pt.ubi.di.pdm.monimed.ui.components.ScreenHeader
-import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.state.PatientUi
@@ -70,67 +65,24 @@ fun CaregiverMedicationsScreen(
 
     val statusColors = LocalMoniMedStatusColors.current
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = moniMedSafeContentInsets,
-        floatingActionButton = {
-            if (patients.isNotEmpty()) {
-                FloatingActionButton(
-                    onClick = { onAddMedication(selectedPatient?.id) },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.medications_add_cd))
-                }
-            }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            ScreenHeader(
-                title = stringResource(R.string.medications_title),
-                subtitle = pluralStringResource(
-                    R.plurals.medications_subtitle_count,
-                    filteredMedications.size,
-                    filteredMedications.size
-                )
-            )
-
-            if (patients.isNotEmpty()) {
-                PatientDropdownSelector(
-                    patients = patients,
-                    selectedPatient = selectedPatient,
-                    onPatientSelected = { selectedPatientId = it.id },
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                )
-            }
-
-            if (filteredMedications.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Medication,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(56.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.medications_empty),
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-            } else {
-                LazyColumn(
+    CaregiverPatientScopedScaffold(
+        patients = patients,
+        selectedPatient = selectedPatient,
+        onPatientSelected = { selectedPatientId = it.id },
+        title = stringResource(R.string.medications_title),
+        subtitle = pluralStringResource(
+            R.plurals.medications_subtitle_count,
+            filteredMedications.size,
+            filteredMedications.size
+        ),
+        isEmpty = filteredMedications.isEmpty(),
+        emptyIcon = Icons.Default.Medication,
+        emptyMessage = stringResource(R.string.medications_empty),
+        fabContentDescription = stringResource(R.string.medications_add_cd),
+        onFabClick = { onAddMedication(selectedPatient?.id) },
+        modifier = modifier
+    ) {
+        LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 20.dp),
@@ -243,8 +195,6 @@ fun CaregiverMedicationsScreen(
                     }
 
                     item(contentType = "spacer_bottom") { Spacer(modifier = Modifier.height(80.dp)) }
-                }
-            }
         }
     }
 }

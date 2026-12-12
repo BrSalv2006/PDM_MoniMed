@@ -105,8 +105,8 @@ fun AppointmentFormScreen(
     val selectedPatient = remember(patients, selectedPatientId) {
         patients.firstOrNull { it.id == selectedPatientId } ?: patients.firstOrNull()
     }
-    var showDatePicker by remember { mutableStateOf(false) }
-    var showTimePicker by remember { mutableStateOf(false) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showTimePicker by rememberSaveable { mutableStateOf(false) }
 
     key(existingAppointment?.id) {
         val specialtyState = rememberTextFieldState(existingAppointment?.specialty.orEmpty())

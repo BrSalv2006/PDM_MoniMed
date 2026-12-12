@@ -542,21 +542,21 @@ fun MoniMedApp(
                 if (patientId != null) {
                     medications.filter { it.patientId == patientId }
                 } else {
-                    medications
+                    emptyList()
                 }
             }
             val patientAppointments = remember(appointments, patientId) {
                 if (patientId != null) {
                     appointments.filter { it.patientId == patientId }
                 } else {
-                    appointments
+                    emptyList()
                 }
             }
             val patientBp = remember(bloodPressureRecords, patientId) {
                 if (patientId != null) {
                     bloodPressureRecords.filter { it.patientId == patientId }
                 } else {
-                    bloodPressureRecords
+                    emptyList()
                 }
             }
 

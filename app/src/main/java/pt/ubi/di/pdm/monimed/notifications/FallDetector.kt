@@ -23,7 +23,7 @@ class FallDetector(
     private var phase = Phase.IDLE
     private var freeFallStartedMs = 0L
     private var impactTimestampMs = 0L
-    private var stillnessStartedMs = 0L
+    private var stillnessStartedMs = Long.MIN_VALUE
     private var cooldownUntilMs = Long.MIN_VALUE
     private var stillnessSamples = 0
     private var activeMotionSamples = 0
@@ -67,14 +67,14 @@ class FallDetector(
                 }
                 if (abs(magnitude - GRAVITY_MS2) > stillnessToleranceMs2) {
                     activeMotionSamples++
-                    stillnessStartedMs = 0L
+                    stillnessStartedMs = Long.MIN_VALUE
                     stillnessSamples = 0
                     if (activeMotionSamples > maxActiveMotionSamples) {
                         phase = Phase.IDLE
                     }
                     return false
                 }
-                if (stillnessStartedMs == 0L) {
+                if (stillnessStartedMs == Long.MIN_VALUE) {
                     stillnessStartedMs = timestampMs
                 }
                 stillnessSamples++
@@ -92,7 +92,7 @@ class FallDetector(
     private fun enterStillnessMonitoring(timestampMs: Long) {
         phase = Phase.MONITORING_STILLNESS
         impactTimestampMs = timestampMs
-        stillnessStartedMs = 0L
+        stillnessStartedMs = Long.MIN_VALUE
         stillnessSamples = 0
         activeMotionSamples = 0
     }

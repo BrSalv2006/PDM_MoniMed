@@ -1,6 +1,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { JWT } from 'npm:google-auth-library@9';
+import { buildFcmDataPayload, isStaleTokenError } from './helpers.ts';
 
 interface AlertRecord {
   id: string;
@@ -38,8 +39,19 @@ const timingSafeEqual = (a: string, b: string): boolean => {
   return diff === 0;
 };
 
-const getAccessToken = (account: ServiceAccount): Promise<string> =>
-  new Promise((resolve, reject) => {
+interface CachedOAuthToken {
+  token: string;
+  expiresAtMs: number;
+}
+
+let cachedOAuthToken: CachedOAuthToken | null = null;
+
+const getAccessToken = (account: ServiceAccount): Promise<string> => {
+  const now = Date.now();
+  if (cachedOAuthToken && now < cachedOAuthToken.expiresAtMs - 60_000) {
+    return Promise.resolve(cachedOAuthToken.token);
+  }
+  return new Promise((resolve, reject) => {
     const client = new JWT({
       email: account.client_email,
       key: account.private_key,
@@ -50,9 +62,14 @@ const getAccessToken = (account: ServiceAccount): Promise<string> =>
         reject(err ?? new Error('Missing FCM OAuth2 access token'));
         return;
       }
+      cachedOAuthToken = {
+        token: tokens.access_token,
+        expiresAtMs: tokens.expiry_date ?? now + 3_500_000,
+      };
       resolve(tokens.access_token);
     });
   });
+};
 
 const jsonResponse = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
@@ -165,21 +182,7 @@ Deno.serve(async (req: Request) => {
             priority: 'HIGH',
             ttl: '1800s',
           },
-          data: {
-            type: verifiedAlert.type,
-            alert_id: String(verifiedAlert.id),
-            patient_id: String(patient.id),
-            patient_name: String(patient.name ?? ''),
-            title: String(verifiedAlert.title ?? ''),
-            description: String(verifiedAlert.description ?? '').slice(0, 1500),
-            time_label: String(verifiedAlert.time_label ?? ''),
-            ...(verifiedAlert.latitude != null && verifiedAlert.longitude != null
-              ? {
-                  latitude: String(verifiedAlert.latitude),
-                  longitude: String(verifiedAlert.longitude),
-                }
-              : {}),
-          },
+          data: buildFcmDataPayload(verifiedAlert, patient),
         },
       }),
     },
@@ -187,17 +190,7 @@ Deno.serve(async (req: Request) => {
 
   const fcmBody = await fcmRes.json().catch(() => null);
   if (!fcmRes.ok) {
-    const details = fcmBody?.error?.details;
-    const errorMsg = String(fcmBody?.error?.message ?? '').toLowerCase();
-    const isUnregistered =
-      fcmBody?.error?.status === 'UNREGISTERED' ||
-      (Array.isArray(details) &&
-        details.some((d: { errorCode?: string }) => d?.errorCode === 'UNREGISTERED'));
-    const isInvalidTokenArgument =
-      fcmBody?.error?.status === 'INVALID_ARGUMENT' &&
-      (errorMsg.includes('registration token') || errorMsg.includes('fid'));
-
-    if (isUnregistered || isInvalidTokenArgument) {
+    if (isStaleTokenError(fcmBody)) {
       await supabase
         .from('user_profiles')
         .update({ fcm_token: null })

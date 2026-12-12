@@ -999,10 +999,10 @@ class MoniMedAuthAndViewModelTest {
                     completedClientIds = completed,
                     syncLogger = logger,
                     uploadEntry = { id ->
-                        when {
-                            id == 1 -> throw PostgrestRestException("fk", null, null, "23503", response)
-                            id == 3 && shouldFailTransient -> throw IOException("offline")
-                            else -> uploaded += id
+                        uploaded += when (id) {
+                            1 -> throw PostgrestRestException("fk", null, null, "23503", response)
+                            3 -> if (shouldFailTransient) throw IOException("offline") else id
+                            else -> id
                         }
                     },
                     onUniqueCodeCollision = { false }
@@ -1028,6 +1028,71 @@ class MoniMedAuthAndViewModelTest {
             assertEquals(listOf(2, 3), uploaded)
             assertEquals(setOf(1, 2, 3), completed)
         }
+
+    @Test
+    fun syncHelpersClassifyPhonePostgresSessionAndAlertCorrectly() {
+        assertEquals(
+            "+351912345678",
+            normalizePortuguesePhone(" 912 345-678 ")
+        )
+        assertEquals(
+            "+351912345678",
+            normalizePortuguesePhone("00351912345678")
+        )
+        assertNull(normalizePortuguesePhone("12345"))
+
+        assertTrue(isFatalPostgresError("23505"))
+        assertTrue(isFatalPostgresError("42501"))
+        assertFalse(isFatalPostgresError("08006"))
+        assertFalse(isFatalPostgresError(null))
+
+        assertTrue(needsSessionRefreshForEpoch(true, 10_000L, 100L))
+        assertTrue(needsSessionRefreshForEpoch(false, null, 100L))
+        assertTrue(needsSessionRefreshForEpoch(false, 150L, 100L))
+        assertFalse(needsSessionRefreshForEpoch(false, 200L, 100L))
+
+        val response = stubHttpResponse()
+        val fkEx = PostgrestRestException("fk", null, null, "23503", response)
+        assertTrue(shouldDiscardCrudException(fkEx))
+        assertFalse(shouldDiscardCrudException(IOException("offline")))
+
+        val caregiverAccount = ReminderAccount(
+            key = "cg",
+            patients = listOf(
+                PatientUi(
+                    id = "p1",
+                    caregiverId = "cg",
+                    name = "Paciente",
+                    age = 75,
+                    address = "",
+                    phone = "",
+                    patientCode = "123456"
+                )
+            ),
+            caregiver = true
+        )
+        assertTrue(shouldAcceptMissedDoseAlert(caregiverAccount, "p1"))
+        assertFalse(shouldAcceptMissedDoseAlert(caregiverAccount, "p2"))
+        assertFalse(shouldAcceptMissedDoseAlert(caregiverAccount, null))
+        assertEquals(
+            ActiveSessionRole.DEPENDENT_PATIENT,
+            pt.ubi.di.pdm.monimed.ui.viewmodel.resolveActiveSessionRole(
+                isExplicitSignOut = false,
+                sessionStatus = SessionStatus.Authenticated(
+                    UserSession(
+                        accessToken = "tok",
+                        refreshToken = "ref",
+                        expiresIn = 3600,
+                        tokenType = "bearer",
+                        user = null
+                    )
+                ),
+                profileType = null,
+                hasPatients = false,
+                isAwaitingPostLinkSync = true
+            )
+        )
+    }
 
     private fun TestScope.launchCollecting(flow: Flow<*>) = backgroundScope.launch {
         flow.collect()

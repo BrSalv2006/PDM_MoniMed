@@ -101,7 +101,7 @@ fun CaregiverEditMedicationScreen(
             addAll(existingMedication?.schedules ?: listOf("08:00"))
         }
     }
-    var showTimePicker by remember { mutableStateOf(false) }
+    var showTimePicker by rememberSaveable { mutableStateOf(false) }
 
     key(existingMedication?.id) {
         val nameState = rememberTextFieldState(existingMedication?.name.orEmpty())

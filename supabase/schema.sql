@@ -492,7 +492,6 @@ declare
   v_patient_id uuid;
   v_user_blocked_until timestamptz;
   v_code_blocked_until timestamptz;
-  v_global_blocked_until timestamptz;
 begin
   if v_uid is null then
     raise exception 'Sessão Supabase necessária.';
@@ -512,14 +511,6 @@ begin
    where user_id = v_uid;
 
   if v_user_blocked_until is not null and v_user_blocked_until > now() then
-    raise exception 'Demasiadas tentativas. Tente novamente mais tarde.' using errcode = 'P0429';
-  end if;
-
-  select blocked_until into v_global_blocked_until
-    from public.link_code_attempts
-   where code = '__GLOBAL__';
-
-  if v_global_blocked_until is not null and v_global_blocked_until > now() then
     raise exception 'Demasiadas tentativas. Tente novamente mais tarde.' using errcode = 'P0429';
   end if;
 
@@ -555,23 +546,6 @@ begin
                      and public.link_attempts.blocked_until <= now() then 1
                     else public.link_attempts.failures + 1
                   end) >= 5 then now() + interval '15 minutes'
-            else null
-          end;
-
-    insert into public.link_code_attempts(code, failures, blocked_until)
-    values ('__GLOBAL__', 1, null)
-    on conflict (code) do update
-      set failures = case
-            when public.link_code_attempts.blocked_until is not null
-             and public.link_code_attempts.blocked_until <= now() then 1
-            else public.link_code_attempts.failures + 1
-          end,
-          blocked_until = case
-            when (case
-                    when public.link_code_attempts.blocked_until is not null
-                     and public.link_code_attempts.blocked_until <= now() then 1
-                    else public.link_code_attempts.failures + 1
-                  end) >= 20 then now() + interval '15 minutes'
             else null
           end;
 

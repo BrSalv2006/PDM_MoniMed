@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,7 +86,7 @@ fun CaregiverSettingsScreen(
     var fallDetectionEnabled by remember(settings.fallDetectionEnabled) {
         mutableStateOf(settings.fallDetectionEnabled)
     }
-    var showSignOutConfirmDialog by remember { mutableStateOf(false) }
+    var showSignOutConfirmDialog by rememberSaveable { mutableStateOf(false) }
     var hasPendingUploads by remember { mutableStateOf(false) }
 
     var needsFullScreenIntentPermission by remember {

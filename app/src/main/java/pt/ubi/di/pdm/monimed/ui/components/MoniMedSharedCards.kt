@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
@@ -24,15 +25,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,20 +40,18 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimeInput
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,8 +77,6 @@ import pt.ubi.di.pdm.monimed.ui.state.BloodPressureStatus
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureUi
 import pt.ubi.di.pdm.monimed.ui.state.MedicationUi
 import pt.ubi.di.pdm.monimed.ui.theme.LocalMoniMedStatusColors
-import pt.ubi.di.pdm.monimed.ui.theme.SosEmergencyBackground
-import java.util.Locale
 
 val moniMedSafeContentInsets: WindowInsets
     @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
@@ -257,95 +253,6 @@ fun BloodPressureInputsRow(
             modifier = Modifier.weight(1f)
         )
     }
-}
-
-@Composable
-fun BloodPressureCrisisDialog(
-    systolic: Int,
-    diastolic: Int,
-    isPatient: Boolean,
-    onDismiss: () -> Unit,
-    onTriggerSos: (() -> Unit)? = null
-) {
-    val statusColors = LocalMoniMedStatusColors.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = Icons.Default.Warning,
-                contentDescription = null,
-                tint = statusColors.sos,
-                modifier = Modifier.size(32.dp)
-            )
-        },
-        title = {
-            Text(
-                text = stringResource(R.string.bp_crisis_dialog_title),
-                color = statusColors.sos,
-                fontWeight = FontWeight.ExtraBold
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(
-                    if (isPatient) {
-                        R.string.bp_crisis_dialog_body_patient
-                    } else {
-                        R.string.bp_crisis_dialog_body_caregiver
-                    },
-                    systolic,
-                    diastolic
-                ),
-                style = MaterialTheme.typography.bodyMedium
-            )
-        },
-        confirmButton = {
-            if (isPatient && onTriggerSos != null) {
-                Button(
-                    onClick = onTriggerSos,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SosEmergencyBackground,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        text = stringResource(R.string.bp_crisis_trigger_sos),
-                        maxLines = 1,
-                        softWrap = false,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            } else {
-                Button(
-                    onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = statusColors.sos,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_close),
-                        maxLines = 1,
-                        softWrap = false,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        },
-        dismissButton = if (isPatient && onTriggerSos != null) {
-            {
-                OutlinedButton(onClick = onDismiss) {
-                    Text(
-                        text = stringResource(R.string.action_close),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        } else {
-            null
-        }
-    )
 }
 
 @Composable
@@ -596,57 +503,6 @@ fun AppointmentCard(
 }
 
 @Composable
-fun SignOutConfirmDialog(
-    title: String,
-    confirmBody: String,
-    pendingWarning: String,
-    confirmButtonText: String,
-    hasPendingChanges: Boolean,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = confirmBody,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                if (hasPendingChanges) {
-                    Text(
-                        text = pendingWarning,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(
-                    text = confirmButtonText,
-                    color = MaterialTheme.colorScheme.error,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(
-                    text = stringResource(R.string.action_cancel),
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-    )
-}
-
-@Composable
 fun FullScreenIntentWarningCard(
     title: String,
     body: String,
@@ -747,107 +603,73 @@ fun AuthMessageBanners(
 }
 
 @Composable
-fun BloodPressureDeleteDialog(
-    record: BloodPressureUi,
-    onConfirmDelete: () -> Unit,
-    onDismiss: () -> Unit
+fun CaregiverPatientScopedScaffold(
+    patients: List<pt.ubi.di.pdm.monimed.ui.state.PatientUi>,
+    selectedPatient: pt.ubi.di.pdm.monimed.ui.state.PatientUi?,
+    onPatientSelected: (pt.ubi.di.pdm.monimed.ui.state.PatientUi) -> Unit,
+    title: String,
+    subtitle: String,
+    isEmpty: Boolean,
+    emptyIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    emptyMessage: String,
+    fabContentDescription: String,
+    onFabClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(R.string.bp_delete_dialog_title),
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(
-                    R.string.bp_delete_dialog_body,
-                    record.systolic,
-                    record.diastolic
-                )
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = onConfirmDelete,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
-                )
-            ) {
-                Text(
-                    text = stringResource(R.string.action_delete),
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text(
-                    text = stringResource(R.string.action_cancel),
-                    maxLines = 1,
-                    softWrap = false
-                )
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = moniMedSafeContentInsets,
+        floatingActionButton = {
+            if (patients.isNotEmpty()) {
+                FloatingActionButton(
+                    onClick = onFabClick,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = fabContentDescription)
+                }
             }
         }
-    )
-}
-
-@Composable
-fun MoniMedTimePickerDialog(
-    title: String,
-    confirmText: String,
-    initialHour: Int,
-    initialMinute: Int,
-    onConfirm: (formattedTime: String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val timePickerState = rememberTimePickerState(
-        initialHour = initialHour,
-        initialMinute = initialMinute,
-        is24Hour = true
-    )
-    var showDial by remember { mutableStateOf(true) }
-    TimePickerDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        modeToggleButton = {
-            IconButton(onClick = { showDial = !showDial }) {
-                Icon(
-                    imageVector = if (showDial) Icons.Default.Keyboard else Icons.Default.Schedule,
-                    contentDescription = stringResource(R.string.appointment_form_time_mode_toggle_cd)
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            ScreenHeader(title = title, subtitle = subtitle)
+            if (patients.isNotEmpty()) {
+                PatientDropdownSelector(
+                    patients = patients,
+                    selectedPatient = selectedPatient,
+                    onPatientSelected = onPatientSelected,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                 )
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onConfirm(
-                        String.format(
-                            Locale.ROOT,
-                            "%02d:%02d",
-                            timePickerState.hour,
-                            timePickerState.minute
-                        )
+            if (isEmpty) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = emptyIcon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(56.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = emptyMessage,
+                        style = MaterialTheme.typography.titleMedium
                     )
                 }
-            ) {
-                Text(confirmText)
+            } else {
+                content()
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        }
-    ) {
-        if (showDial) {
-            TimePicker(state = timePickerState)
-        } else {
-            TimeInput(state = timePickerState)
         }
     }
 }

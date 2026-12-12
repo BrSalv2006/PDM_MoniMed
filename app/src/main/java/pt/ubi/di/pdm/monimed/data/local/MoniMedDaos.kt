@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface UserProfileDao {
-    @Query("SELECT * FROM user_profiles LIMIT 1")
+    @Query("SELECT * FROM user_profiles ORDER BY id ASC LIMIT 1")
     fun observeCurrentProfile(): Flow<UserProfileEntity?>
 
     @Query("SELECT * FROM user_profiles WHERE id = :id LIMIT 1")
@@ -34,7 +34,7 @@ interface PatientDao {
 
 @Dao
 interface MedicationDao {
-    @Query("SELECT * FROM medications WHERE is_active = 1 ORDER BY name ASC")
+    @Query("SELECT * FROM medications ORDER BY name ASC")
     fun observeAll(): Flow<List<MedicationEntity>>
 
     @Query("SELECT * FROM medications WHERE id = :id LIMIT 1")
@@ -91,7 +91,7 @@ interface AppointmentDao {
 
 @Dao
 interface BloodPressureDao {
-    @Query("SELECT * FROM blood_pressure_records ORDER BY recorded_at DESC")
+    @Query("SELECT * FROM blood_pressure_records ORDER BY recorded_at DESC LIMIT 200")
     fun observeAll(): Flow<List<BloodPressureEntity>>
 
     @Query("SELECT * FROM blood_pressure_records WHERE id = :id LIMIT 1")
@@ -109,7 +109,7 @@ interface BloodPressureDao {
 
 @Dao
 interface AlertDao {
-    @Query("SELECT * FROM alerts ORDER BY created_at DESC")
+    @Query("SELECT * FROM alerts ORDER BY created_at DESC LIMIT 200")
     fun observeAll(): Flow<List<AlertEntity>>
 
     @Query("SELECT * FROM alerts WHERE id = :id LIMIT 1")

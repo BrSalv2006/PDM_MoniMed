@@ -616,6 +616,7 @@ class MoniMedSyncManager(
     }
 
     override suspend fun linkPatientWithCode(code: String): String {
+        ensureSessionLoaded()
         syncMutex.withLock {
             val ps = ensureOpenPowerSyncLocked()
             val existingSession = supabase.auth.currentSessionOrNull()

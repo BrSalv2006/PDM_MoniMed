@@ -14,6 +14,7 @@ import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.exceptions.RestException
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -23,8 +24,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -74,6 +77,7 @@ class MoniMedViewModel(
     private val _hasLoadedAppointments = MutableStateFlow(false)
     val hasLoadedAppointments: StateFlow<Boolean> = _hasLoadedAppointments.asStateFlow()
     private val isAuthTransitionInProgress = MutableStateFlow(false)
+    private val isAwaitingPostLinkSync = MutableStateFlow(false)
     private var activeSignOutJob: Job? = null
     private var activeAuthJob: Job? = null
 
@@ -95,13 +99,18 @@ class MoniMedViewModel(
         explicitSignOut,
         repository.sessionStatus,
         repository.observeCurrentProfile(),
-        repository.observePatients()
-    ) { signedOut, sessionStatus, profile, patientList ->
+        repository.observePatients(),
+        isAwaitingPostLinkSync
+    ) { signedOut, sessionStatus, profile, patientList, awaitingPostLink ->
+        if (patientList.isNotEmpty() || signedOut) {
+            isAwaitingPostLinkSync.value = false
+        }
         resolveActiveSessionRole(
             isExplicitSignOut = signedOut,
             sessionStatus = sessionStatus,
             profileType = profile?.profileType,
-            hasPatients = patientList.isNotEmpty()
+            hasPatients = patientList.isNotEmpty(),
+            isAwaitingPostLinkSync = awaitingPostLink
         )
     }.onEach {
         hasLoadedLocalRole.value = true
@@ -164,7 +173,11 @@ class MoniMedViewModel(
         )
 
     val patients: StateFlow<List<PatientUi>> = repository.observePatients()
-        .onEach { if (!explicitSignOut.value) _hasLoadedPatients.value = true }
+        .onEach { rows ->
+            if (!explicitSignOut.value && (rows.isNotEmpty() || !isAuthTransitionInProgress.value)) {
+                _hasLoadedPatients.value = true
+            }
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -186,13 +199,20 @@ class MoniMedViewModel(
             }
             delay((60_000L - Math.floorMod(System.currentTimeMillis(), 60_000L)).milliseconds)
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val medications: StateFlow<List<MedicationUi>> = currentDateFlow.flatMapLatest { date ->
-        repository.observeScheduledMedications(LocalDate.parse(date))
-    }.onEach {
-        if (!explicitSignOut.value) _hasLoadedMedications.value = true
+    val medications: StateFlow<List<MedicationUi>> = combine(
+        currentDateFlow.flatMapLatest { date ->
+            repository.observeScheduledMedications(LocalDate.parse(date))
+        },
+        minuteClockFlow
+    ) { rows, _ ->
+        rows
+    }.onEach { rows ->
+        if (!explicitSignOut.value && (rows.isNotEmpty() || !isAuthTransitionInProgress.value)) {
+            _hasLoadedMedications.value = true
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -214,8 +234,10 @@ class MoniMedViewModel(
                 parsedDate.atTime(parsedTime) >= cutoff
             if (row.isUpcoming == upcoming) row else row.copy(isUpcoming = upcoming)
         }
-    }.onEach {
-        if (!explicitSignOut.value) _hasLoadedAppointments.value = true
+    }.onEach { rows ->
+        if (!explicitSignOut.value && (rows.isNotEmpty() || !isAuthTransitionInProgress.value)) {
+            _hasLoadedAppointments.value = true
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -307,8 +329,16 @@ class MoniMedViewModel(
     fun cancelOtpChallenge() {
         activeAuthJob?.cancel()
         activeAuthJob = null
-        isAuthTransitionInProgress.value = false
         _authState.value = AuthUiState()
+        activeSignOutJob = viewModelScope.launch {
+            try {
+                if (explicitSignOut.value && repository.sessionStatus.first() is SessionStatus.Authenticated) {
+                    repository.signOut()
+                }
+            } finally {
+                isAuthTransitionInProgress.value = false
+            }
+        }
     }
 
     fun requestLoginOtp(rawPhone: String, isAutonomous: Boolean) {
@@ -445,9 +475,6 @@ class MoniMedViewModel(
                 }.onSuccess {
                     savedStateHandle[KEY_EXPLICIT_SIGN_OUT] = false
                     _authState.value = AuthUiState()
-                    if (!challenge.isAutonomous) {
-                        syncFcmToken()
-                    }
                 }.onFailure { error ->
                     val errorText = mapAuthFailureToUiText(error, R.string.auth_error_invalid_otp_or_network)
                     _authState.value = _authState.value.copy(
@@ -511,6 +538,7 @@ class MoniMedViewModel(
                 suspendRunCatching {
                     repository.linkDependentPatient(cleanCode)
                 }.onSuccess {
+                    isAwaitingPostLinkSync.value = true
                     savedStateHandle[KEY_EXPLICIT_SIGN_OUT] = false
                     _authState.value = AuthUiState()
                 }.onFailure { error ->
@@ -551,7 +579,7 @@ class MoniMedViewModel(
                             error.error == "P0429" ||
                                 error.description?.contains("Demasiadas tentativas", ignoreCase = true) == true
                             )) -> CaregiverUnlockResult.RateLimited
-                    error is HttpRequestException || error is IOException || error is IllegalStateException ->
+                    error is HttpRequestException || error is IOException ->
                         CaregiverUnlockResult.NetworkError
                     else -> CaregiverUnlockResult.InvalidCode
                 }
@@ -573,6 +601,7 @@ class MoniMedViewModel(
 
     fun signOut() {
         savedStateHandle[KEY_EXPLICIT_SIGN_OUT] = true
+        isAwaitingPostLinkSync.value = false
         _hasLoadedPatients.value = false
         _hasLoadedMedications.value = false
         _hasLoadedAppointments.value = false
@@ -754,7 +783,8 @@ internal fun resolveActiveSessionRole(
     isExplicitSignOut: Boolean,
     sessionStatus: SessionStatus,
     profileType: String?,
-    hasPatients: Boolean
+    hasPatients: Boolean,
+    isAwaitingPostLinkSync: Boolean = false
 ): ActiveSessionRole {
     if (isExplicitSignOut) return ActiveSessionRole.DISCONNECTED
     val hasLocalData = profileType != null || hasPatients
@@ -765,6 +795,7 @@ internal fun resolveActiveSessionRole(
         profileType == "AUTONOMOUS" -> ActiveSessionRole.AUTONOMOUS_PATIENT
         profileType == "CAREGIVER" -> ActiveSessionRole.CAREGIVER
         hasPatients -> ActiveSessionRole.DEPENDENT_PATIENT
+        isAwaitingPostLinkSync && sessionStatus is SessionStatus.Authenticated -> ActiveSessionRole.DEPENDENT_PATIENT
         else -> ActiveSessionRole.DISCONNECTED
     }
 }

@@ -6,20 +6,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -39,9 +33,8 @@ import pt.ubi.di.pdm.monimed.ui.components.BloodPressureCrisisDialog
 import pt.ubi.di.pdm.monimed.ui.components.BloodPressureDeleteDialog
 import pt.ubi.di.pdm.monimed.ui.components.BloodPressureInputsRow
 import pt.ubi.di.pdm.monimed.ui.components.BloodPressureRecordCard
+import pt.ubi.di.pdm.monimed.ui.components.CaregiverPatientScopedScaffold
 import pt.ubi.di.pdm.monimed.ui.components.PatientDropdownSelector
-import pt.ubi.di.pdm.monimed.ui.components.ScreenHeader
-import pt.ubi.di.pdm.monimed.ui.components.moniMedSafeContentInsets
 import pt.ubi.di.pdm.monimed.ui.model.PreviewFixtures
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureReading
 import pt.ubi.di.pdm.monimed.ui.state.BloodPressureStatus
@@ -63,7 +56,7 @@ fun CaregiverBloodPressureScreen(
     val selectedPatient = remember(patients, selectedPatientId) {
         patients.firstOrNull { it.id == selectedPatientId } ?: patients.firstOrNull()
     }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var crisisSystolic by rememberSaveable { mutableStateOf<Int?>(null) }
     var crisisDiastolic by rememberSaveable { mutableStateOf<Int?>(null) }
     val crisisReading = if (crisisSystolic != null && crisisDiastolic != null) {
@@ -176,70 +169,24 @@ fun CaregiverBloodPressureScreen(
         )
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = moniMedSafeContentInsets,
-        floatingActionButton = {
-            if (patients.isNotEmpty()) {
-                FloatingActionButton(
-                    onClick = { showAddDialog = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = stringResource(R.string.bp_add_cd)
-                    )
-                }
-            }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            ScreenHeader(
-                title = stringResource(R.string.bp_screen_title),
-                subtitle = pluralStringResource(
-                    R.plurals.bp_subtitle_count,
-                    filteredRecords.size,
-                    filteredRecords.size
-                )
-            )
-
-            if (patients.isNotEmpty()) {
-                PatientDropdownSelector(
-                    patients = patients,
-                    selectedPatient = selectedPatient,
-                    onPatientSelected = { selectedPatientId = it.id },
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                )
-            }
-
-            if (filteredRecords.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Favorite,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(56.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.dashboard_no_bp_records),
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-            } else {
-                LazyColumn(
+    CaregiverPatientScopedScaffold(
+        patients = patients,
+        selectedPatient = selectedPatient,
+        onPatientSelected = { selectedPatientId = it.id },
+        title = stringResource(R.string.bp_screen_title),
+        subtitle = pluralStringResource(
+            R.plurals.bp_subtitle_count,
+            filteredRecords.size,
+            filteredRecords.size
+        ),
+        isEmpty = filteredRecords.isEmpty(),
+        emptyIcon = Icons.Default.Favorite,
+        emptyMessage = stringResource(R.string.dashboard_no_bp_records),
+        fabContentDescription = stringResource(R.string.bp_add_cd),
+        onFabClick = { showAddDialog = true },
+        modifier = modifier
+    ) {
+        LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 20.dp),
@@ -263,8 +210,6 @@ fun CaregiverBloodPressureScreen(
                     }
 
                     item(contentType = "spacer_bottom") { Spacer(modifier = Modifier.height(80.dp)) }
-                }
-            }
         }
     }
 }

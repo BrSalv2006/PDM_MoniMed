@@ -683,29 +683,40 @@ class FallDetectionService : Service(), SensorEventListener {
 
         fun cancelPendingFall(context: Context) {
             if (_alertUiState.value is FallAlertUiState.Idle) return
-            context.startService(
-                Intent(context, FallDetectionService::class.java).apply {
-                    action = ACTION_CANCEL_FALL
-                }
-            )
+            try {
+                context.startService(
+                    Intent(context, FallDetectionService::class.java).apply {
+                        action = ACTION_CANCEL_FALL
+                    }
+                )
+            } catch (_: Exception) {
+                _alertUiState.value = FallAlertUiState.Idle
+            }
         }
 
         fun sendNow(context: Context) {
             if (_alertUiState.value is FallAlertUiState.Idle) return
-            context.startService(
-                Intent(context, FallDetectionService::class.java).apply {
-                    action = ACTION_SEND_NOW
-                }
-            )
+            try {
+                context.startService(
+                    Intent(context, FallDetectionService::class.java).apply {
+                        action = ACTION_SEND_NOW
+                    }
+                )
+            } catch (_: Exception) {
+            }
         }
 
         fun dismissSentAlert(context: Context) {
             if (_alertUiState.value is FallAlertUiState.Idle) return
-            context.startService(
-                Intent(context, FallDetectionService::class.java).apply {
-                    action = ACTION_DISMISS_RESULT
-                }
-            )
+            try {
+                context.startService(
+                    Intent(context, FallDetectionService::class.java).apply {
+                        action = ACTION_DISMISS_RESULT
+                    }
+                )
+            } catch (_: Exception) {
+                _alertUiState.value = FallAlertUiState.Idle
+            }
         }
     }
 }

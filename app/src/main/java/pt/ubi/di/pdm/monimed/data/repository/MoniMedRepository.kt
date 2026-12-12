@@ -10,8 +10,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import pt.ubi.di.pdm.monimed.data.local.AlertDao
@@ -44,9 +42,10 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 internal class SessionMissingAfterSignInException : IllegalStateException()
 
@@ -233,9 +232,8 @@ class MoniMedRepository(
 
     override fun observeAppointments(): Flow<List<AppointmentUi>> =
         localStore.appointment.observeAll().map { rows ->
-            val now = LocalDateTime.now()
             rows.sortedWith(compareBy({ parseDateSortKey(it.date) }, { parseAppointmentTime(it.time) }))
-                .map { it.toUi(now) }
+                .map { it.toUi() }
         }
 
     override fun observeBloodPressureRecords(): Flow<List<BloodPressureUi>> =
@@ -399,13 +397,15 @@ class MoniMedRepository(
 
     override suspend fun saveSettings(fallDetectionEnabled: Boolean) {
         val profile = localStore.userProfile.observeCurrentProfile().first() ?: return
-        if (profile.fallDetectionEnabled != fallDetectionEnabled) {
-            localStore.userProfile.upsert(profile.copy(fallDetectionEnabled = fallDetectionEnabled))
-        }
         val currentPatients = localStore.patient.observeAll().first()
-        for (patient in currentPatients) {
-            if (patient.caregiverId == profile.id && patient.fallDetectionEnabled != fallDetectionEnabled) {
-                localStore.patient.upsert(patient.copy(fallDetectionEnabled = fallDetectionEnabled))
+        localStore.runInTransaction {
+            if (profile.fallDetectionEnabled != fallDetectionEnabled) {
+                localStore.userProfile.upsert(profile.copy(fallDetectionEnabled = fallDetectionEnabled))
+            }
+            for (patient in currentPatients) {
+                if (patient.caregiverId == profile.id && patient.fallDetectionEnabled != fallDetectionEnabled) {
+                    localStore.patient.upsert(patient.copy(fallDetectionEnabled = fallDetectionEnabled))
+                }
             }
         }
     }
@@ -724,7 +724,12 @@ class MoniMedRepository(
         }
         var allDispatched = true
         for (alert in urgentAlerts) {
-            if (!backend.dispatchAlertImmediate(alert)) {
+            val dispatched = suspendRunCatching {
+                backend.dispatchAlertImmediate(alert)
+            }.onFailure { error ->
+                repoLogger.w(error) { "Failed to dispatch urgent alert ${alert.id}" }
+            }.getOrDefault(false)
+            if (!dispatched) {
                 allDispatched = false
             }
         }
@@ -739,6 +744,10 @@ class MoniMedRepository(
         var delivered = false
         try {
             delivered = backend.dispatchAlertImmediate(alert)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            repoLogger.w(e) { "Immediate alert dispatch failed; queued for background worker" }
         } finally {
             // Garante o agendamento do Worker mesmo se a coroutine for cancelada durante o envio.
             if (!delivered) {
@@ -814,77 +823,3 @@ class MoniMedRepository(
         val SYNC_QUEUE_WAIT_TIMEOUT = 5.seconds
     }
 }
-
-internal fun PatientEntity.toUi(): PatientUi = PatientUi(
-    id = id,
-    caregiverId = caregiverId,
-    name = name,
-    age = age,
-    address = address,
-    phone = phone,
-    patientCode = patientCode,
-    fallDetectionEnabled = fallDetectionEnabled
-)
-
-internal fun MedicationEntity.toUi(dosesToday: List<DoseEntity> = emptyList()): MedicationUi {
-    val takenSlots = dosesToday
-        .asSequence()
-        .filter { it.medicationId == id && it.taken }
-        .map { it.scheduledTime }
-        .toSet()
-    val taken = if (schedules.isEmpty()) {
-        takenSlots.isNotEmpty()
-    } else {
-        schedules.all { it in takenSlots }
-    }
-    return MedicationUi(
-        id = id,
-        patientId = patientId,
-        name = name,
-        dosage = dosage,
-        schedules = schedules,
-        currentStock = currentStock,
-        minimumStock = minimumStock,
-        isActive = isActive,
-        takenToday = taken,
-        takenSlotsToday = takenSlots
-    )
-}
-
-internal fun AppointmentEntity.toUi(now: LocalDateTime = LocalDateTime.now()): AppointmentUi {
-    val parsedDate = parseAppointmentDate(date)
-    val parsedTime = parseAppointmentTime(time)
-    val isUpcoming = parsedDate != null && parsedTime != null &&
-        parsedDate.atTime(parsedTime) >= now.truncatedTo(ChronoUnit.MINUTES)
-    return AppointmentUi(
-        id = id,
-        patientId = patientId,
-        specialty = specialty,
-        date = date,
-        shortDate = shortDate,
-        time = time,
-        location = location,
-        notes = notes,
-        isUpcoming = isUpcoming
-    )
-}
-
-internal fun BloodPressureEntity.toUi(): BloodPressureUi = BloodPressureUi(
-    id = id,
-    patientId = patientId,
-    recordedLabel = recordedLabel,
-    systolic = systolic,
-    diastolic = diastolic
-)
-
-internal fun AlertEntity.toUi(): AlertUi = AlertUi(
-    id = id,
-    patientId = patientId,
-    type = AlertType.entries.firstOrNull { it.name == type } ?: AlertType.SOS,
-    title = title,
-    description = description,
-    timeLabel = timeLabel,
-    latitude = latitude,
-    longitude = longitude,
-    resolved = resolved
-)

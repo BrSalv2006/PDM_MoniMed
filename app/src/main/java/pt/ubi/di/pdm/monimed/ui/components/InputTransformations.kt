@@ -6,6 +6,7 @@ fun digitsOnlyTransformation(maxLength: Int = Int.MAX_VALUE): InputTransformatio
     InputTransformation {
         val current = asCharSequence()
         if (current.length > maxLength || current.any { !it.isDigit() }) {
-            revertAllChanges()
+            val filtered = current.filter { it.isDigit() }.take(maxLength)
+            replace(0, length, filtered)
         }
     }

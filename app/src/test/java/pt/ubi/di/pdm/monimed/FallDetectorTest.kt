@@ -103,4 +103,12 @@ class FallDetectorTest {
         assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 2_500L))
         assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 5_000L))
     }
+
+    @Test
+    fun `fall detection works when starting at timestamp zero`() {
+        val detector = FallDetector()
+        assertFalse(detector.onAccelerometerSample(0f, 0f, 31.0f, 0L))
+        assertFalse(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 650L))
+        assertTrue(detector.onAccelerometerSample(0.1f, 0.1f, 9.81f, 2_600L))
+    }
 }
